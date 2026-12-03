@@ -1,0 +1,50 @@
+{{define "index.html"}}{{template "head" "Jarvis"}}
+<h1>Jarvis</h1>
+<div class="mute">{{.At}} · 只读；每 30 秒刷新；操作请在终端执行页面上给出的命令</div>
+{{range .Problems}}<p class="st failed">⚠ {{.}}</p>{{end}}
+<div class="cards">
+  <div class="card"><span class="mute">等你决定</span><b>{{len .Waiting}}</b></div>
+  <div class="card"><span class="mute">进行中</span><b>{{len .Active}}</b></div>
+  <div class="card"><span class="mute">近 7 天任务</span><b>{{.Week.Tasks}}</b><span class="mute">完成 {{.Week.Done}} · 一次过 {{.Week.FirstPassGreen}}/{{.Week.Verified}}</span></div>
+  <div class="card"><span class="mute">近 7 天花费</span><b>{{money .Week.CostUSD}}</b><span class="mute">{{.Week.Tokens}} tokens</span></div>
+  <div class="card"><span class="mute">待批提案</span><b>{{len .Proposals}}</b></div>
+</div>
+
+<h2>等你决定</h2>
+{{if .Waiting}}<table><tr><th>任务</th><th>卡在哪</th><th>更新</th></tr>
+{{range .Waiting}}<tr><td><a href="/task/{{.ID}}">{{.ID}}</a><br>{{.Title}}</td><td>{{short .Note 240}}</td><td class="mute">{{ago .Updated}}</td></tr>{{end}}
+</table>{{else}}<div class="empty">没有</div>{{end}}
+
+<h2>进行中</h2>
+{{if .Active}}<table><tr><th>任务</th><th>状态</th><th>来源</th><th>花费</th><th>更新</th></tr>
+{{range .Active}}<tr><td><a href="/task/{{.ID}}">{{.ID}}</a><br>{{.Title}}</td>
+<td><span class="st {{.State}}">{{.State}}</span>{{if .Running}} <span class="st running">后台总管在跑</span>{{end}}</td>
+<td class="mute">{{if .Source}}{{.Source}}{{else}}总管{{end}}</td><td>{{money .Cost}}</td><td class="mute">{{ago .Updated}}</td></tr>{{end}}
+</table>{{else}}<div class="empty">没有</div>{{end}}
+
+<h2>定时任务</h2>
+{{if .Schedules}}<table><tr><th>名称</th><th>时间</th><th>类型</th><th>下次</th><th>上次</th></tr>
+{{range .Schedules}}<tr><td>{{.Name}}{{if not .Enabled}} <span class="st cancelled">停用</span>{{end}}<br><span class="mute">{{.Title}}</span></td>
+<td><code>{{.Spec}}</code></td><td>{{.What}}</td><td>{{.Next}}</td><td class="mute">{{if .Last}}{{.Last}}{{else}}还没跑过{{end}}</td></tr>{{end}}
+</table>{{else}}<div class="empty">没有。让总管加一个：「每周一早上帮我……」，或 <code>jarvis schedule add</code></div>{{end}}
+
+<h2>最近收尾</h2>
+{{if .Recent}}<table><tr><th>任务</th><th>结果</th><th>总结</th><th>花费</th></tr>
+{{range .Recent}}<tr><td><a href="/task/{{.ID}}">{{.ID}}</a><br>{{.Title}}</td><td><span class="st {{.State}}">{{.State}}</span></td>
+<td>{{short .Note 200}}</td><td>{{money .Cost}}</td></tr>{{end}}
+</table>{{else}}<div class="empty">没有</div>{{end}}
+
+<h2>做法沉淀（playbook）</h2>
+{{if .Playbooks}}<table><tr><th>名称</th><th>适用</th><th>战绩</th></tr>
+{{range .Playbooks}}<tr><td>{{.Name}}<br><span class="mute">{{.Title}}</span></td><td>{{.When}}</td>
+<td>用 {{.Uses}} · 成 {{.Wins}} · 败 {{.Fails}}{{if .Promoted}}<br><span class="mute">已提议升级：{{.Promoted}}</span>{{end}}</td></tr>{{end}}
+</table>{{else}}<div class="empty">还没有。验收通过、且不止一步的任务会在夜里沉淀成 playbook。</div>{{end}}
+
+<h2>待批提案</h2>
+{{if .Proposals}}<table><tr><th>id</th><th>类型</th><th>标题</th><th>批准</th></tr>
+{{range .Proposals}}<tr><td>{{.ID}}</td><td>{{.Kind}}</td><td>{{.Title}}</td><td><code>jarvis proposal apply {{.ID}}</code></td></tr>{{end}}
+</table>{{else}}<div class="empty">没有</div>{{end}}
+
+<h2>昨夜睡眠整理{{if .LastSleep}} · {{.LastSleep}}{{end}}</h2>
+{{if .Sleep}}<pre>{{.Sleep}}</pre>{{else}}<div class="empty">还没有记录</div>{{end}}
+</main></body></html>{{end}}

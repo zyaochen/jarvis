@@ -15,6 +15,7 @@ import (
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/memory"
 	"github.com/zyaochen/jarvis/internal/proposal"
+	"github.com/zyaochen/jarvis/internal/recall"
 	"github.com/zyaochen/jarvis/internal/redact"
 	"github.com/zyaochen/jarvis/internal/runner"
 	"github.com/zyaochen/jarvis/internal/task"
@@ -50,7 +51,17 @@ func gatherContext(cfg home.Config, date string, eps []Episode, inbox []string) 
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return in, err
 	}
-	facts, err := memory.Catalog(cfg.MemoryDir)
+	usage, since, err := recall.Usage()
+	if err != nil {
+		return in, err
+	}
+	in.RecallSince = since
+	facts, err := memory.Catalog(cfg.MemoryDir, func(file string) string {
+		if u := usage[filepath.Join(cfg.MemoryDir, file)]; u.Count > 0 {
+			return fmt.Sprintf("（召回 %d 次，最近 %.10s）", u.Count, u.Last)
+		}
+		return ""
+	})
 	if err != nil {
 		return in, err
 	}
@@ -64,12 +75,14 @@ func gatherContext(cfg home.Config, date string, eps []Episode, inbox []string) 
 			in.OpenTasks = append(in.OpenTasks, fmt.Sprintf("- %s [%s] %s", t.ID, t.Status.State, t.Title()))
 		}
 	}
-	rejected, err := proposal.List("rejected")
-	if err != nil {
-		return in, err
-	}
-	for _, p := range rejected {
-		in.Rejected = append(in.Rejected, fmt.Sprintf("- %s: %s", p.Title, p.Body))
+	for _, status := range []string{"rejected", "expired"} {
+		ps, err := proposal.List(status)
+		if err != nil {
+			return in, err
+		}
+		for _, p := range ps {
+			in.Rejected = append(in.Rejected, fmt.Sprintf("- [%s] %s: %s", status, p.Title, clip(strings.TrimSpace(p.Body), 600)))
+		}
 	}
 	return in, nil
 }
@@ -98,7 +111,7 @@ func applyOutput(cfg home.Config, date string, out ConsolidateOutput, rep *Repor
 			Text: "从 auto-memory 移除 " + op.File + "（归档到 archive/facts，可用 jarvis fact revert 恢复）", Reason: op.Reason, Evidence: op.Evidence})
 	}
 	ids, err := proposal.Write(date, items)
-	rep.Proposals = ids
+	rep.Proposals = append(rep.Proposals, ids...)
 	if err != nil {
 		rep.Failures = append(rep.Failures, "proposals: "+err.Error())
 	}
@@ -135,7 +148,7 @@ func finish(rep *Report) error {
 	if err := task.WriteIndex(); err != nil {
 		return err
 	}
-	_, err := gitx.Commit(home.Dir(), []string{filepath.Join("episodes", rep.Date), "proposals", "tasks", "journal"}, "chore(sleep): digest "+rep.Date)
+	_, err := gitx.Commit(home.Dir(), []string{filepath.Join("episodes", rep.Date), "proposals", "tasks", "journal", "playbooks"}, "chore(sleep): digest "+rep.Date)
 	return err
 }
 

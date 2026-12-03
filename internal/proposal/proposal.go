@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/zyaochen/jarvis/internal/fm"
 	"github.com/zyaochen/jarvis/internal/home"
@@ -209,6 +210,31 @@ func Apply(id, memDir string) (string, error) {
 		return fmt.Sprintf("%s %s (journal %s; undo with jarvis fact revert %s)", e.Op, e.File, e.ID, e.ID), p.setStatus("applied", "journal "+e.ID)
 	}
 	return "", fmt.Errorf("unknown kind %q", p.Kind)
+}
+
+// Expire marks pending proposals filed more than ttlDays before now as
+// expired: the human let them sit, which is an answer too. Sleep treats them
+// like rejections and does not propose them again. ttlDays <= 0 disables.
+func Expire(ttlDays int, now time.Time) ([]string, error) {
+	if ttlDays <= 0 {
+		return nil, nil
+	}
+	pending, err := List("pending")
+	if err != nil {
+		return nil, err
+	}
+	cutoff := now.AddDate(0, 0, -ttlDays).Format("2006-01-02")
+	var ids []string
+	for _, p := range pending {
+		if len(p.ID) < 10 || p.ID[:10] >= cutoff {
+			continue
+		}
+		if err := p.setStatus("expired", fmt.Sprintf("pending more than %d days", ttlDays)); err != nil {
+			return ids, err
+		}
+		ids = append(ids, p.ID)
+	}
+	return ids, nil
 }
 
 // Reject marks a proposal rejected with a reason sleep will see next time.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/zyaochen/jarvis/internal/playbook"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,8 +49,14 @@ func taskNew(args []string) error {
 	fs.StringVar(&o.Gate, "gate", "G1", "G0 read-only | G1 normal | G2 high-risk | G3 irreversible")
 	fs.StringVar(&o.Workdir, "workdir", "", "where workers and acceptance run (default tasks/<id>/work)")
 	fs.Var(&accept, "accept", "acceptance shell command, exit 0 = pass (repeatable)")
+	fs.StringVar(&o.Playbook, "playbook", "", "playbook the plan follows (scored by how this task ends)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if o.Playbook != "" {
+		if _, err := playbook.Get(o.Playbook); err != nil {
+			return err
+		}
 	}
 	o.Slug = strings.Join(fs.Args(), " ")
 	o.Accept = accept

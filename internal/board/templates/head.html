@@ -1,0 +1,24 @@
+{{define "head"}}<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
+<title>{{.}}</title>
+<style>
+:root{--fg:#1f2328;--mute:#656d76;--line:#d0d7de;--bg:#fff;--card:#f6f8fa;--warn:#9a6700;--bad:#cf222e;--ok:#1a7f37;--run:#0969da}
+@media (prefers-color-scheme:dark){:root{--fg:#e6edf3;--mute:#8d96a0;--line:#30363d;--bg:#0d1117;--card:#161b22;--warn:#d29922;--bad:#f85149;--ok:#3fb950;--run:#4493f8}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:1100px;margin:0 auto;padding:20px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.mute{color:var(--mute)}a{color:var(--run);text-decoration:none}a:hover{text-decoration:underline}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card b{display:block;font-size:22px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:12px}
+.st{font-size:12px;padding:1px 6px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
+.awaiting_human{color:var(--warn);border-color:var(--warn)}.failed,.cancelled{color:var(--bad);border-color:var(--bad)}
+.done,.verified{color:var(--ok);border-color:var(--ok)}.running{color:var(--run);border-color:var(--run)}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);padding:1px 4px;border-radius:4px}
+pre{font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap}
+.empty{color:var(--mute);padding:6px 0}
+</style></head><body><main>{{end}}

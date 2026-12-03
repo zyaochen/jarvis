@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/remote"
 	"github.com/zyaochen/jarvis/internal/task"
 )
 
@@ -30,17 +31,19 @@ type Spec struct {
 	Role           string
 	Prompt         string
 	Cwd            string
-	Schema         string // JSON Schema text for structured output
-	SchemaFile     string // codex: path holding Schema (set by Run)
-	Agents         string // claude --agents JSON
-	Resume         string // claude --resume <session id>: continue a conversation
-	PermissionMode string // claude permission mode / codex sandbox hint
-	ReadOnly       bool   // verifier: no edits
-	Bare           bool   // claude --bare: skip hooks, CLAUDE.md, plugins
-	Lean           bool   // claude: only the tools the role needs, no skills or MCP (see leanTools)
-	NoPersist      bool   // do not write a session transcript
-	NoTools        bool   // pure text task (sleep digests)
-	Settings       string // claude --settings JSON (gate hook)
+	Schema         string     // JSON Schema text for structured output
+	SchemaFile     string     // codex: path holding Schema (set by Run)
+	Agents         string     // claude --agents JSON
+	Resume         string     // claude --resume <session id>: continue a conversation
+	PermissionMode string     // claude permission mode / codex sandbox hint
+	ReadOnly       bool       // verifier: no edits
+	Bare           bool       // claude --bare: skip hooks, CLAUDE.md, plugins
+	Lean           bool       // claude: only the tools the role needs, no skills or MCP (see leanTools)
+	NoPersist      bool       // do not write a session transcript
+	NoTools        bool       // pure text task (sleep digests)
+	Settings       string     // claude --settings JSON (gate hook)
+	Remote         *home.Host // when set, the worker runs on this host over ssh, in RemoteDir
+	RemoteDir      string
 	Timeout        time.Duration
 	OutDir         string // where <name>.jsonl/.json/.md go
 	Name           string // file stem, e.g. "3-builder"
@@ -54,6 +57,7 @@ type Result struct {
 	Role       string          `json:"role"`
 	Effort     string          `json:"effort,omitempty"`
 	Model      string          `json:"model,omitempty"`
+	Host       string          `json:"host,omitempty"`
 	OK         bool            `json:"ok"`
 	Error      string          `json:"error,omitempty"`
 	Text       string          `json:"-"`
@@ -210,6 +214,9 @@ func Run(ctx context.Context, cfg home.Config, s Spec) (Result, error) {
 		return Result{}, err
 	}
 	if p, err := cfg.PresetFor(s.Preset); err == nil && p.Client == "codex" && s.Schema != "" {
+		if s.Remote != nil {
+			return Result{}, errors.New("runner: codex structured output needs a local schema file; run it locally")
+		}
 		s.SchemaFile = filepath.Join(s.OutDir, s.Name+".schema.json")
 		if err := home.WriteFile(s.SchemaFile, []byte(s.Schema)); err != nil {
 			return Result{}, err
@@ -221,6 +228,9 @@ func Run(ctx context.Context, cfg home.Config, s Spec) (Result, error) {
 	}
 	p, _ := cfg.PresetFor(s.Preset) // validated by Argv
 	res := Result{Preset: s.Preset, Client: p.Client, Family: p.Family, Role: s.Role, Effort: s.Effort, Model: s.Model, Argv: redactArgv(argv)}
+	if s.Remote != nil {
+		res.Host = s.Remote.SSH
+	}
 	if s.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, s.Timeout)
@@ -239,8 +249,12 @@ func Run(ctx context.Context, cfg home.Config, s Spec) (Result, error) {
 func execute(ctx context.Context, argv []string, s Spec, res *Result) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = s.Cwd
-	cmd.Stdin = strings.NewReader(s.Prompt)
 	cmd.Env = append(os.Environ(), "JARVIS_ROLE="+s.Role)
+	if s.Remote != nil {
+		wrapped := remote.Command(*s.Remote, s.RemoteDir, []string{"JARVIS_ROLE=" + s.Role}, argv)
+		cmd = exec.CommandContext(ctx, wrapped[0], wrapped[1:]...)
+	}
+	cmd.Stdin = strings.NewReader(s.Prompt)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -307,7 +321,7 @@ func tail(s string, n int) string {
 func Record(n int, r Result) task.Run {
 	return task.Run{
 		N: n, At: home.Stamp(), Role: r.Role, Preset: r.Preset, Client: r.Client, Family: r.Family,
-		Effort: r.Effort, Model: r.Model, OK: r.OK, Error: r.Error,
+		Effort: r.Effort, Model: r.Model, Host: r.Host, OK: r.OK, Error: r.Error,
 		TokensIn: r.TokensIn, TokensOut: r.TokensOut, CostUSD: r.CostUSD, Ms: r.Ms, Session: r.Session,
 	}
 }

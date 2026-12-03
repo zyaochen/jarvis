@@ -4,6 +4,7 @@ package fakebin
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -53,4 +54,18 @@ func quote(s string) string {
 		}
 	}
 	return string(append(out, '"'))
+}
+
+// LocalSSH makes host an alias of this machine: ssh runs its last argument
+// with sh, and rsync drops the "host:" prefix and copies locally.
+func LocalSSH(t *testing.T, host string) {
+	t.Helper()
+	real, err := exec.LookPath("rsync")
+	if err != nil {
+		t.Skip("rsync not installed")
+	}
+	Install(t, "ssh", `for a; do last=$a; done; exec sh -c "$last"`)
+	Install(t, "rsync", `n=$#
+while [ "$n" -gt 0 ]; do a=$1; shift; case $a in `+host+`:*) a=${a#`+host+`:};; esac; set -- "$@" "$a"; n=$((n-1)); done
+exec '`+real+`' "$@"`)
 }

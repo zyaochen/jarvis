@@ -65,7 +65,7 @@ const consolidateSchema = `{"type":"object","additionalProperties":false,
 "properties":{
  "fact_ops":{"type":"array","items":{"type":"object","additionalProperties":false,
    "required":["op","name","file","type","title","description","body","reason","evidence"],
-   "properties":{"op":{"type":"string","enum":["add","update","retire"]},"name":{"type":"string"},"file":{"type":"string"},
+   "properties":{"op":{"type":"string","enum":["add","update","supersede","retire"]},"name":{"type":"string"},"file":{"type":"string"},
    "type":{"type":"string","enum":["user","feedback","project","reference"]},"title":{"type":"string"},"description":{"type":"string"},
    "body":{"type":"string"},"reason":{"type":"string"},"evidence":{"type":"array","items":{"type":"string"}}}}},
  "profile_proposals":{"type":"array","items":{"type":"object","additionalProperties":false,
@@ -116,6 +116,8 @@ type consolidateInput struct {
 	OpenTasks []string
 	Rejected  []string
 	Doctor    []string // weekly skills doctor reports
+
+	RecallSince string // when the recall log starts
 }
 
 func consolidatePrompt(in consolidateInput) string {
@@ -130,7 +132,8 @@ func consolidatePrompt(in consolidateInput) string {
    - 你只看得到已有事实的目录，看不到正文，所以**不能改写已有事实**：
      - add：新事实。name 用 kebab-case 英文 slug（不要带类型前缀），file 留空，description 一行，body 写事实本身；feedback/project 类在 body 里加 **Why:** 和 **How to apply:** 两行。
      - update：给已有事实**追加**新信息。file 填已有文件名；body 只写要追加的 1–5 行新内容，不要复述原文；description 不会被修改。
-     - retire：事实已过时或被推翻。file 填文件名，reason 写依据；不会直接生效，而是变成提案等用户批准。
+     - supersede：今天的证据明确推翻了某条已有事实（用户改了主意、做法换了）。file 填被推翻的旧文件名，name/type/title/description/body 按 add 写新事实；旧事实标记失效、移出 MEMORY.md 索引但不删除，可撤销。只在能指出哪句话推翻了旧事实时用，reason 写清。
+     - retire：事实已过时且没有替代。file 填文件名，reason 写依据；不会直接生效，而是变成提案等用户批准。已有事实后面标了召回次数；召回记录开始得够久（见下）、却从没被召回过、又不是用户偏好类的事实，可以考虑 retire。
    - 先看「已有事实」：主题已存在就 update 追加，不要 add 重复的。不写密钥、IP、个人隐私。
    - 宁缺毋滥：没有达到门槛就给空数组。
 2. profile_proposals —— 对 PROFILE.md（用户画像与工作偏好）的修改建议，需要人批准。section 用已有小节名或新小节名，text 是一条要加入的要点。
@@ -148,7 +151,7 @@ func consolidatePrompt(in consolidateInput) string {
 		fmt.Fprintf(&b, "## %s\n\n%s\n\n", title, body)
 	}
 	section("PROFILE.md", in.Profile)
-	section("已有事实（文件名 [类型] 名称 — 描述）", in.Facts)
+	section("已有事实（文件名 [类型] 名称 — 描述；召回记录始于 "+orDash(in.RecallSince)+"）", in.Facts)
 	section("未关闭任务", strings.Join(in.OpenTasks, "\n"))
 	section("被拒绝的提案（不要再提）", strings.Join(in.Rejected, "\n"))
 	section("用户留给今晚的便条（jarvis note，权重高）", strings.Join(in.Inbox, "\n"))
@@ -157,4 +160,11 @@ func consolidatePrompt(in consolidateInput) string {
 	}
 	section("今天的 episodes", string(eps))
 	return b.String()
+}
+
+func orDash(s string) string {
+	if len(s) >= 10 {
+		return s[:10]
+	}
+	return "（尚无记录）"
 }

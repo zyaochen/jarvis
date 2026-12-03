@@ -1,0 +1,31 @@
+{{define "task.html"}}{{template "head" .T.ID}}
+<p><a href="/">← 返回</a></p>
+<h1>{{.T.Title}}</h1>
+<div class="mute"><code>{{.T.ID}}</code> · <span class="st {{.T.Status.State}}">{{.T.Status.State}}</span>{{if .Running}} <span class="st running">后台总管在跑</span>{{end}}
+ · {{.T.Kind}} · {{.T.Gate}}{{if .T.Source}} · {{.T.Source}}{{end}}{{if .T.Playbook}} · playbook {{.T.Playbook}}{{end}} · 花费 {{money .Cost}} / {{.Tokens}} tokens · 介入 {{.T.Status.HumanInterventions}} 次</div>
+{{if .T.Status.Summary}}<h2>总结</h2><p>{{.T.Status.Summary}}</p>{{end}}
+
+<h2>记录</h2>
+{{if .T.Status.Notes}}<table>{{range .T.Status.Notes}}<tr><td class="mute">{{ago .At}}</td><td>{{.By}}</td><td>{{.Text}}</td></tr>{{end}}</table>{{else}}<div class="empty">没有</div>{{end}}
+
+<h2>worker 调用</h2>
+{{if .T.Status.Runs}}<table><tr><th>#</th><th>角色</th><th>preset</th><th>effort</th><th>结果</th><th>tokens</th><th>花费</th><th>耗时</th></tr>
+{{range .T.Status.Runs}}<tr><td>{{.N}}</td><td>{{.Role}}</td><td>{{.Preset}} <span class="mute">{{.Family}}</span></td><td>{{.Effort}}</td>
+<td>{{if .OK}}<span class="st done">ok</span>{{else}}<span class="st failed">失败</span> {{short .Error 120}}{{end}}</td>
+<td>{{.TokensIn}}+{{.TokensOut}}</td><td>{{money .CostUSD}}</td><td class="mute">{{.Ms}}ms</td></tr>{{end}}
+</table>{{else}}<div class="empty">还没派过 worker</div>{{end}}
+
+{{if .T.Status.Critiques}}<h2>初审</h2><table>{{range .T.Status.Critiques}}<tr><td class="mute">{{ago .At}}</td><td>{{.Preset}}</td><td>{{.Score}}/10 <span class="st {{if eq .Verdict "pass"}}done{{else}}failed{{end}}">{{.Verdict}}</span></td><td>{{range .Findings}}{{.}}<br>{{end}}</td></tr>{{end}}</table>{{end}}
+
+{{if .T.Status.BestOf}}<h2>best-of 轮次</h2>{{range .T.Status.BestOf}}<table><tr><th>候选</th><th>preset</th><th>验收</th><th>tokens</th><th>花费</th></tr>
+{{$w := .Winner}}{{range $i, $c := .Candidates}}<tr><td>#{{$c.RunN}}{{if eq $i $w}} ✓ 采用{{end}}</td><td>{{$c.Preset}}</td><td>{{if $c.Green}}绿{{else}}红{{end}} {{$c.Error}}</td><td>{{$c.Tokens}}</td><td>{{money $c.CostUSD}}</td></tr>{{end}}</table>{{end}}{{end}}
+
+<h2>验收</h2>
+{{if .T.Status.Verifies}}{{range .T.Status.Verifies}}<p class="mute">{{ago .At}} · {{if .Green}}<span class="st done">GREEN</span>{{else}}<span class="st failed">RED</span>{{end}}{{if .Head}} · <code>{{.Head}}</code>{{end}}</p>
+<table>{{range .Commands}}<tr><td><code>{{.Cmd}}</code></td><td>{{if eq .Exit 0}}PASS{{else}}FAIL({{.Exit}}){{end}}</td><td class="mute">{{short .Tail 200}}</td></tr>{{end}}
+{{with .LLM}}<tr><td>LLM {{.Preset}}</td><td>{{.Verdict}}</td><td>{{range .Findings}}{{.}}<br>{{end}}</td></tr>{{end}}</table>{{end}}
+{{else}}<div class="empty">还没验收</div>{{end}}
+
+<h2>契约 TASK.md</h2><pre>{{.Contract}}</pre>
+<h2>计划 PLAN.md</h2><pre>{{.Plan}}</pre>
+</main></body></html>{{end}}

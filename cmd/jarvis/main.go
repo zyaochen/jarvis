@@ -32,6 +32,7 @@ func init() {
 		"doctor":   {"check clients, presets, memory dir, Feishu identity and launchd", cmdDoctor},
 		"task":     {"new | list | show | set | close | index", cmdTask},
 		"run":      {"launch one worker: --task --role --preset --effort -- \"prompt\"", cmdRun},
+		"critic":   {"cheap pre-check of a result (0-10) before paying for review or an LLM verifier", cmdCritic},
 		"verify":   {"run acceptance commands (+ --llm <preset> independent verifier)", cmdVerify},
 		"recall":   {"search facts, profile, episodes and tasks", cmdRecall},
 		"note":     {"leave a note for tonight's sleep (correction, preference, fact)", cmdNote},
@@ -41,10 +42,16 @@ func init() {
 		"sleep":    {"nightly consolidation: debrief, consolidate, facts, proposals, brief", cmdSleep},
 		"brief":    {"compose / send the morning brief", cmdBrief},
 		"fact":     {"log | revert <op-id>: audit and undo memory changes made by sleep", cmdFact},
+		"playbook": {"list | show: what worked before, distilled nightly from green tasks", cmdPlaybook},
 		"proposal": {"list | show | apply | reject: profile and skill proposals", cmdProposal},
+		"board":    {"read-only local web page: waiting, running, schedules, cost (127.0.0.1:7878)", cmdBoard},
+		"host":     {"remote worker hosts: list | check <name> (use with jarvis run --host)", cmdHost},
 		"report":   {"metrics over recent tasks (first-pass green, interventions, cost)", cmdReport},
 		"eval":     {"run the held-out task set end to end", cmdEval},
-		"launchd":  {"install | status: the nightly sleep job", cmdLaunchd},
+		"schedule": {"add | list | run | enable | disable | rm: recurring prompts and checks", cmdSchedule},
+		"tick":     {"every few minutes (launchd): fire due schedules, send notices on change", cmdTick},
+		"dispatch": {"run a headless director on an open task (what schedules use)", cmdDispatch},
+		"launchd":  {"install | status: the nightly sleep and the tick jobs", cmdLaunchd},
 	}
 }
 

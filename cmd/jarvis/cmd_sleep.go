@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/memory"
 	"github.com/zyaochen/jarvis/internal/proposal"
+	"github.com/zyaochen/jarvis/internal/recall"
 	"github.com/zyaochen/jarvis/internal/report"
 	"github.com/zyaochen/jarvis/internal/sleep"
 )
@@ -84,7 +86,7 @@ func sendBrief(ctx context.Context, cfg home.Config, date string, dry bool) erro
 		fmt.Fprintf(os.Stderr, "brief saved %s (not sent: brief.user_id is empty)\n", path)
 		return nil
 	}
-	out, err := brief.Send(ctx, cfg, date, text, dry)
+	out, err := brief.Send(ctx, cfg, "brief-"+date, text, dry)
 	if dry {
 		fmt.Println(text)
 		fmt.Fprintln(os.Stderr, out)
@@ -115,7 +117,7 @@ func cmdBrief(ctx context.Context, args []string) error {
 }
 
 func cmdFact(_ context.Context, args []string) error {
-	verb, rest, err := subcommand(args, "log | revert <op-id>")
+	verb, rest, err := subcommand(args, "log | usage | revert <op-id>")
 	if err != nil {
 		return err
 	}
@@ -135,6 +137,24 @@ func cmdFact(_ context.Context, args []string) error {
 				state = " (reverted)"
 			}
 			fmt.Printf("%s  %-6s %s%s\n    %s\n", e.ID, e.Op, e.File, state, e.Reason)
+		}
+		return nil
+	case "usage":
+		use, since, err := recall.Usage()
+		if err != nil {
+			return err
+		}
+		files, err := filepath.Glob(filepath.Join(cfg.MemoryDir, "*.md"))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("recall log since %s\n", since)
+		for _, f := range files {
+			if filepath.Base(f) == "MEMORY.md" {
+				continue
+			}
+			u := use[f]
+			fmt.Printf("%4d  %-10.10s  %s\n", u.Count, u.Last, filepath.Base(f))
 		}
 		return nil
 	case "revert":

@@ -19,6 +19,7 @@ import (
 	"github.com/zyaochen/jarvis/internal/fm"
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/proposal"
 	"github.com/zyaochen/jarvis/internal/redact"
 	"github.com/zyaochen/jarvis/internal/runner"
 	"github.com/zyaochen/jarvis/internal/sessions"
@@ -47,6 +48,8 @@ type Report struct {
 	TaskNotes    int            `json:"task_notes"`
 	Inbox        int            `json:"inbox"`
 	SkillsDoctor []string       `json:"skills_doctor,omitempty"`
+	Playbooks    []string       `json:"playbooks,omitempty"` // "new x" / "update y"
+	Expired      []string       `json:"expired,omitempty"`   // proposals that timed out
 	Tokens       int            `json:"tokens"`
 	CostUSD      float64        `json:"cost_usd"`
 	Summary      string         `json:"summary"`
@@ -88,6 +91,10 @@ func Run(ctx context.Context, cfg home.Config, o Opts) (*Report, error) {
 	rep.Inbox = len(inbox)
 	if o.SkillsDoctor {
 		rep.SkillsDoctor, rep.doctorText = skillsDoctor(ctx, date)
+	}
+	growPlaybooks(ctx, cfg, date, rep)
+	if rep.Expired, err = proposal.Expire(cfg.Sleep.ProposalTTLDays, o.Day); err != nil {
+		rep.Failures = append(rep.Failures, "expire proposals: "+err.Error())
 	}
 	if len(eps) == 0 && len(inbox) == 0 {
 		rep.Summary = "今天没有可整理的会话。"
