@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/memory"
@@ -84,5 +85,22 @@ func TestFactProposalRetiresOnApproval(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(mem, "project_old.md")); !os.IsNotExist(err) {
 		t.Fatal("fact not retired")
+	}
+}
+
+func TestExpireOldPending(t *testing.T) {
+	t.Setenv("JARVIS_HOME", t.TempDir())
+	if _, err := Write("2026-11-01", []Input{{Kind: Profile, Title: "old", Text: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write("2026-11-30", []Input{{Kind: Profile, Title: "new", Text: "y"}}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := Expire(14, time.Date(2026, 12, 3, 2, 37, 0, 0, time.Local))
+	if err != nil || len(ids) != 1 || ids[0] != "2026-11-01-01" {
+		t.Fatalf("expire: %v %v", ids, err)
+	}
+	if left, _ := List("pending"); len(left) != 1 || left[0].Title != "new" {
+		t.Fatalf("pending after expiry: %+v", left)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zyaochen/jarvis/internal/bestof"
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/runner"
 	"github.com/zyaochen/jarvis/internal/task"
@@ -30,6 +31,9 @@ func cmdRun(ctx context.Context, args []string) error {
 	fs.StringVar(&s.PermissionMode, "permission-mode", "", "override worker_permission_mode")
 	fs.BoolVar(&s.ReadOnly, "read-only", false, "no edits (reviewers)")
 	context := fs.String("context", "lean", "lean (role's tools only, no skills/MCP) | full (everything, for skill or MCP work)")
+	bestOf := fs.Int("best-of", 0, "builders only: run N candidates in separate copies, keep the cheapest that passes acceptance")
+	presets := fs.String("presets", "", "with --best-of: comma-separated presets cycled over candidates (default: --preset)")
+	hostName := fs.String("host", "", "run the worker on a host from jarvis.json hosts (workdir is synced up and back)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -47,15 +51,26 @@ func cmdRun(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("--context must be lean or full, got %q", *context)
 	}
-	if s.Preset == "" {
+	if s.Preset == "" && *presets == "" {
 		return fmt.Errorf("--preset is required (one of %s)", presetNames(cfg))
 	}
 	if s.PermissionMode == "" && !s.ReadOnly {
 		s.PermissionMode = cfg.WorkerPermissionMode
 	}
-	s.Settings = gateSettings()
+	s.Settings = gateSettings(selfPath())
 	s.Timeout = time.Duration(cfg.RunTimeoutMin) * time.Minute
-	res, err := runWorker(ctx, cfg, s, *taskRef)
+	if *bestOf > 0 {
+		if *hostName != "" {
+			return fmt.Errorf("--best-of runs locally; drop --host")
+		}
+		return runBestOf(ctx, cfg, s, *taskRef, *bestOf, *presets)
+	}
+	var res runner.Result
+	if *hostName != "" {
+		res, err = runRemote(ctx, cfg, s, *taskRef, *hostName)
+	} else {
+		res, err = runWorker(ctx, cfg, s, *taskRef)
+	}
 	if err != nil {
 		return err
 	}
@@ -65,6 +80,38 @@ func cmdRun(ctx context.Context, args []string) error {
 	if !res.OK {
 		return exitError(1)
 	}
+	return nil
+}
+
+func runBestOf(ctx context.Context, cfg home.Config, s runner.Spec, ref string, n int, presets string) error {
+	if ref == "" || s.Role != "builder" || s.ReadOnly || s.Cwd != "" {
+		return fmt.Errorf("--best-of needs --task, the builder role, and no --read-only or --cwd")
+	}
+	list := []string{s.Preset}
+	if presets != "" {
+		list = strings.Split(presets, ",")
+	}
+	for _, p := range list {
+		if _, err := cfg.PresetFor(p); err != nil {
+			return err
+		}
+	}
+	round, err := bestof.Run(ctx, cfg, ref, bestof.Opts{N: n, Presets: list, Spec: s})
+	for i, c := range round.Candidates {
+		mark := "  "
+		if i == round.Winner {
+			mark = "=>"
+		}
+		fmt.Printf("%s #%d %-6s green=%-5v tokens=%-8d $%.3f %s\n", mark, c.RunN, c.Preset, c.Green, c.Tokens, c.CostUSD, c.Error)
+	}
+	if err != nil {
+		return err
+	}
+	if round.Winner < 0 {
+		fmt.Println("no candidate passed acceptance; nothing applied")
+		return exitError(1)
+	}
+	fmt.Printf("applied candidate #%d to %s; run `jarvis verify %s` next\n", round.Candidates[round.Winner].RunN, ref, ref)
 	return nil
 }
 
@@ -138,11 +185,12 @@ func taskFooter(t *task.Task) string {
 }
 
 // gateSettings injects the PreToolUse gate into every Claude worker, so G3
-// holds even when a worker runs outside ~/jarvis.
-func gateSettings() string {
+// holds even when a worker runs outside ~/jarvis. bin is the jarvis binary
+// as the worker's machine sees it.
+func gateSettings(bin string) string {
 	settings := map[string]any{"hooks": map[string]any{"PreToolUse": []any{map[string]any{
 		"matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
-		"hooks":   []any{map[string]any{"type": "command", "command": selfPath() + " gate"}},
+		"hooks":   []any{map[string]any{"type": "command", "command": bin + " gate"}},
 	}}}}
 	raw, _ := json.Marshal(settings) // static map of strings always marshals
 	return string(raw)
@@ -164,6 +212,35 @@ func presetNames(cfg home.Config) string {
 		names = append(names, n+"("+p.Client+"/"+p.Family+"/"+p.Tier+")")
 	}
 	return strings.Join(names, ", ")
+}
+
+func cmdCritic(ctx context.Context, args []string) error {
+	fs := newFlags("critic")
+	var o verify.CriticOpts
+	fs.StringVar(&o.Preset, "preset", "ccl", "cheap preset, of another family than the builders")
+	fs.IntVar(&o.MinScore, "min", 7, "scores below this are rework")
+	if len(args) == 0 {
+		return fmt.Errorf("usage: jarvis critic <task> [--preset ccl] [--min 7]")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	cfg, err := home.Load()
+	if err != nil {
+		return err
+	}
+	c, err := verify.Critic(ctx, cfg, args[0], o)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("critic %s (%s) score %d/10: %s\n", c.Preset, c.Family, c.Score, strings.ToUpper(c.Verdict))
+	for _, f := range c.Findings {
+		fmt.Printf("  - %s\n", f)
+	}
+	if c.Verdict != "pass" {
+		return exitError(1)
+	}
+	return nil
 }
 
 func cmdVerify(ctx context.Context, args []string) error {

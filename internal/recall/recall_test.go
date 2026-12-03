@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zyaochen/jarvis/internal/home"
 )
@@ -56,5 +57,56 @@ func TestSearchRanksTitleAndCoverage(t *testing.T) {
 	only, err := Search(cfg, "冗余", "episode", 5)
 	if err != nil || len(only) != 1 || only[0].Kind != "episode" {
 		t.Fatalf("kind filter: %+v %v", only, err)
+	}
+}
+
+func TestRankingDecaySupersedeAndCollapse(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("JARVIS_HOME", h)
+	mem := filepath.Join(h, "mem")
+	write := func(p, s string, age time.Duration) {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.Now().Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := 24 * time.Hour
+	write(filepath.Join(h, "episodes", "2026-06-01", "old.md"), "---\ntitle: 发布流程\n---\n发布 npm 包的流程\n", 180*day)
+	write(filepath.Join(h, "episodes", "2026-12-01", "new.md"), "---\ntitle: 发布流程\n---\n发布 npm 包的步骤\n", day)
+	write(filepath.Join(mem, "feedback_release_old.md"), "---\nname: release-old\ndescription: 发布 npm 用 tag\nmetadata:\n  superseded_by: feedback_release_new.md\n---\n发布 npm 先打 tag 发布\n", 0)
+	write(filepath.Join(mem, "feedback_release_new.md"), "---\nname: release-new\ndescription: 发布 npm 走 CI\n---\n发布 npm 由 CI 发布\n", 0)
+	write(filepath.Join(h, "tasks", "20261201-pub", "TASK.md"), "---\ntitle: 发布 npm\n---\n发布 npm 包\n", day)
+	write(filepath.Join(h, "tasks", "20261201-pub", "PLAN.md"), "# 发布 npm 计划\n发布 npm 包\n", day)
+	cfg := home.Default()
+	cfg.MemoryDir = mem
+
+	eps, err := Search(cfg, "发布 npm", "episode", 5)
+	if err != nil || len(eps) != 2 || !strings.HasSuffix(eps[0].Path, "new.md") {
+		t.Fatalf("recent episode should rank first: %+v %v", eps, err)
+	}
+	facts, _ := Search(cfg, "发布 npm", "fact", 5)
+	if len(facts) != 2 || !strings.HasSuffix(facts[0].Path, "new.md") || facts[1].Superseded != "feedback_release_new.md" {
+		t.Fatalf("the superseding fact wins and the old one is marked: %+v", facts)
+	}
+	tasks, _ := Search(cfg, "发布 npm", "task", 5)
+	if len(tasks) != 1 {
+		t.Fatalf("TASK.md and PLAN.md of one task collapse into one hit: %+v", tasks)
+	}
+
+	if err := Record("发布 npm", facts); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record("npm", facts[:1]); err != nil {
+		t.Fatal(err)
+	}
+	use, since, err := Usage()
+	if err != nil || since == "" || use[facts[0].Path].Count != 2 || use[facts[1].Path].Count != 1 {
+		t.Fatalf("usage: %+v %q %v", use, since, err)
 	}
 }

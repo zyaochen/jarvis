@@ -29,7 +29,7 @@ func cmdInit(_ context.Context, args []string) error {
 		_, err := os.Stdout.Write(jarvis.Director)
 		return err
 	}
-	for _, d := range []string{"tasks", "episodes", "proposals", "journal/facts", "archive", "state/logs", "evals/cases", "evals/results"} {
+	for _, d := range []string{"tasks", "episodes", "proposals", "journal/facts", "archive", "schedules", "playbooks", "state/logs", "evals/cases", "evals/results"} {
 		if err := os.MkdirAll(home.Path(d), 0o755); err != nil {
 			return err
 		}
@@ -252,8 +252,10 @@ func printChecks(checks []check) error {
 	return nil
 }
 
-// plistTmpl renders the nightly sleep job. Feishu is reached only through
-// weaverbird, so Jarvis runs no listener of its own.
+// plistTmpl renders the launchd jobs: the nightly sleep (calendar) and the
+// tick (interval). Feishu is reached only through weaverbird, so Jarvis runs
+// no listener of its own. AbandonProcessGroup lets a director started by a
+// tick keep running after the tick exits.
 var plistTmpl = template.Must(template.New("plist").Parse(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -261,8 +263,13 @@ var plistTmpl = template.Must(template.New("plist").Parse(`<?xml version="1.0" e
   <key>Label</key><string>{{.Label}}</string>
   <key>ProgramArguments</key>
   <array><string>{{.Bin}}</string><string>{{.Command}}</string></array>
+{{- if .Interval}}
+  <key>StartInterval</key><integer>{{.Interval}}</integer>
+  <key>AbandonProcessGroup</key><true/>
+{{- else}}
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>{{.Hour}}</integer><key>Minute</key><integer>{{.Minute}}</integer></dict>
+{{- end}}
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>{{.Path}}</string>
@@ -277,10 +284,15 @@ var plistTmpl = template.Must(template.New("plist").Parse(`<?xml version="1.0" e
 </plist>
 `))
 
-type job struct{ label, command string }
+type job struct {
+	label, command string
+	interval       int // seconds; 0 = daily at --hour:--minute
+}
 
-// jobs are the launchd jobs; the label comes from jarvis.json.
-func jobs(cfg home.Config) []job { return []job{{cfg.LaunchdLabel, "sleep"}} }
+// jobs are the launchd jobs; labels come from jarvis.json.
+func jobs(cfg home.Config) []job {
+	return []job{{cfg.LaunchdLabel, "sleep", 0}, {cfg.Tick.LaunchdLabel, "tick", max(1, cfg.Tick.IntervalMin) * 60}}
+}
 
 func cmdLaunchd(ctx context.Context, args []string) error {
 	verb, rest, err := subcommand(args, "install | status | print")
@@ -318,7 +330,7 @@ func cmdLaunchd(ctx context.Context, args []string) error {
 		}
 		var buf bytes.Buffer
 		err = plistTmpl.Execute(&buf, map[string]any{
-			"Label": j.label, "Bin": selfPath(), "Command": j.command, "Hour": *hour, "Minute": *minute,
+			"Label": j.label, "Bin": selfPath(), "Command": j.command, "Hour": *hour, "Minute": *minute, "Interval": j.interval,
 			"Path": strings.Join([]string{filepath.Dir(selfPath()), filepath.Join(userHome, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}, ":"),
 			"Home": userHome, "JarvisHome": home.Dir(), "Log": home.Path("state", "logs", j.command+".log"),
 		})

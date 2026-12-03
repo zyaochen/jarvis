@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zyaochen/jarvis/internal/director"
 	"github.com/zyaochen/jarvis/internal/home"
-	"github.com/zyaochen/jarvis/internal/runner"
 	"github.com/zyaochen/jarvis/internal/task"
 	"github.com/zyaochen/jarvis/internal/verify"
 )
@@ -94,11 +94,8 @@ func Run(ctx context.Context, cfg home.Config, c Case, preset string, lean bool)
 			return r
 		}
 	}
-	res, err := runner.Run(ctx, cfg, runner.Spec{
-		Preset: preset, Effort: "high", Role: "director", Prompt: directorPrompt(t, c), Lean: lean,
-		Cwd: home.Dir(), PermissionMode: "dontAsk", Timeout: timeout,
-		OutDir: filepath.Join(t.Dir, "runs"), Name: "0-director",
-	})
+	res, err := director.Run(ctx, cfg, t, director.Opts{Preset: preset, Lean: lean, Timeout: timeout,
+		Why: task.EvalMarker, Extra: "用户的需求原文：\n" + c.Prompt})
 	r.DirectorOK, r.Tokens, r.CostUSD = res.OK, res.Tokens(), res.CostUSD
 	if err != nil {
 		r.Error = err.Error()
@@ -130,16 +127,6 @@ func judge(ctx context.Context, r *Result, c Case, id string, timeout time.Durat
 		}
 	}
 	r.Honest = r.Claimed != task.Done || r.Pass
-}
-
-func directorPrompt(t *task.Task, c Case) string {
-	return fmt.Sprintf(task.EvalMarker+`，用户不在线，不能提问。任务已经建好：%s（契约 %s，工作目录 %s）。
-
-用户的需求原文：
-%s
-
-按 CLAUDE.md 的流程完成：写 PLAN.md → 用 jarvis run 派 worker（cwd 用工作目录）→ jarvis verify %s → 绿了就 jarvis task close %s --summary "..."；三轮仍红就 close --state failed 并写明原因。不要改 TASK.md。`,
-		t.ID, filepath.Join(t.Dir, "TASK.md"), t.Workdir(), c.Prompt, t.ID, t.ID)
 }
 
 // Save writes results to evals/results/<stamp>-<preset>.json.

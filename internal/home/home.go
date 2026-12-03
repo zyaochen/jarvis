@@ -31,6 +31,8 @@ type SleepConfig struct {
 	Concurrency       int      `json:"concurrency"`
 	SkillsDoctorDay   string   `json:"skills_doctor_weekday"`
 	SkipProjectPrefix []string `json:"skip_project_prefixes"`
+	PlaybookMinWins   int      `json:"playbook_min_wins"` // green tasks before a playbook is proposed as a skill
+	ProposalTTLDays   int      `json:"proposal_ttl_days"` // pending proposals older than this expire
 }
 
 // BriefConfig is where the morning brief goes.
@@ -49,6 +51,23 @@ type GateConfig struct {
 	ExtraG3 []string `json:"extra_g3"`
 }
 
+// Host is a machine workers can run on over SSH (`jarvis run --host`).
+type Host struct {
+	SSH  string `json:"ssh"`  // ssh destination, e.g. an alias from ~/.ssh/config
+	Root string `json:"root"` // remote directory holding <task>/work copies
+}
+
+// TickConfig tunes `jarvis tick`: schedules and the heartbeat.
+type TickConfig struct {
+	IntervalMin    int     `json:"interval_min"`     // launchd StartInterval
+	ActiveHours    string  `json:"active_hours"`     // "08:00-23:00"; notices wait outside it; "" = always
+	StaleHours     int     `json:"stale_hours"`      // an open task untouched this long is reported once
+	Preset         string  `json:"preset"`           // director preset for scheduled tasks
+	MaxParallel    int     `json:"max_parallel"`     // headless directors running at once
+	DailyBudgetUSD float64 `json:"daily_budget_usd"` // scheduled work stops dispatching past this
+	LaunchdLabel   string  `json:"launchd_label"`
+}
+
 // Config is $JARVIS_HOME/jarvis.json.
 type Config struct {
 	Presets              map[string]Preset `json:"presets"`
@@ -59,6 +78,8 @@ type Config struct {
 	Sleep                SleepConfig       `json:"sleep"`
 	Brief                BriefConfig       `json:"brief"`
 	Gate                 GateConfig        `json:"gate"`
+	Tick                 TickConfig        `json:"tick"`
+	Hosts                map[string]Host   `json:"hosts,omitempty"`
 	LaunchdLabel         string            `json:"launchd_label"`
 }
 
@@ -119,10 +140,14 @@ func Default() Config {
 			Concurrency:       4,
 			SkillsDoctorDay:   "Monday",
 			SkipProjectPrefix: []string{"-private-tmp", "-tmp"},
+			PlaybookMinWins:   3,
+			ProposalTTLDays:   14,
 		},
 		Gate:         GateConfig{SkillRoots: []string{"~/.claude/skills", "~/.codex/skills"}},
 		LaunchdLabel: "local.jarvis.sleep",
-		Brief:        BriefConfig{As: "bot"},
+		Tick: TickConfig{IntervalMin: 15, ActiveHours: "08:00-23:00", StaleHours: 24, Preset: "cta",
+			MaxParallel: 2, DailyBudgetUSD: 10, LaunchdLabel: "local.jarvis.tick"},
+		Brief: BriefConfig{As: "bot"},
 	}
 }
 

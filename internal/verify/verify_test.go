@@ -76,3 +76,25 @@ func TestTimeout(t *testing.T) {
 		t.Fatalf("timeout: %+v", r)
 	}
 }
+
+func TestCriticScoresAndRecords(t *testing.T) {
+	tk := newTask(t, "true")
+	if err := task.AddRun(tk.ID, task.Run{N: 1, Role: "builder", Preset: "cta", Family: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Critic(context.Background(), home.Default(), tk.ID, CriticOpts{Preset: "ccm", MinScore: 7}); err == nil {
+		t.Fatal("a same-family critic must be refused")
+	}
+	fakebin.ClaudeResult(t, "", `{"score":5,"verdict":"pass","findings":["summary.json lacks the total field"]}`)
+	c, err := Critic(context.Background(), home.Default(), tk.ID, CriticOpts{Preset: "ccl", MinScore: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Verdict != "rework" || c.Score != 5 {
+		t.Fatalf("a score under --min is rework whatever the model said: %+v", c)
+	}
+	got, _ := task.Load(tk.ID)
+	if len(got.Status.Critiques) != 1 || got.Status.Runs[len(got.Status.Runs)-1].Role != "critic" {
+		t.Fatalf("critique not recorded: %+v", got.Status)
+	}
+}

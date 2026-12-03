@@ -11,35 +11,57 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
+	"github.com/zyaochen/jarvis/internal/fm"
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Hit is one search result.
 type Hit struct {
-	Kind    string  `json:"kind"`
-	Path    string  `json:"path"`
-	Title   string  `json:"title"`
-	Snippet string  `json:"snippet"`
-	Score   float64 `json:"score"`
+	Kind       string  `json:"kind"`
+	Path       string  `json:"path"`
+	Title      string  `json:"title"`
+	Snippet    string  `json:"snippet"`
+	Score      float64 `json:"score"`
+	Superseded string  `json:"superseded_by,omitempty"` // a fact replaced by a newer one
 }
 
 type doc struct {
 	kind, path, title, text string
 	terms                   map[string]int
+	length                  int // tokens, for BM25 length normalisation
+	modified                time.Time
+	superseded              string
 }
 
 // Sources lists the directories searched per kind.
 func Sources(cfg home.Config) map[string][]string {
 	return map[string][]string{
-		"fact":    {cfg.MemoryDir},
-		"profile": {home.Path("PROFILE.md")},
-		"episode": {home.Path("episodes")},
-		"task":    {home.Path("tasks")},
+		"fact":     {cfg.MemoryDir},
+		"profile":  {home.Path("PROFILE.md")},
+		"episode":  {home.Path("episodes")},
+		"task":     {home.Path("tasks")},
+		"playbook": {home.Path("playbooks")},
 	}
 }
+
+// Ranking knobs. BM25 with the usual k1/b; title terms count three times;
+// dated kinds (episodes, tasks) lose up to 30% of their score with a 30-day
+// half-life, curated kinds (facts, profile, playbooks) do not decay; a
+// superseded fact keeps a fifth of its score so the newer one wins.
+const (
+	k1, b          = 1.2, 0.75
+	titleWeight    = 3
+	halfLifeDays   = 30.0
+	decayShare     = 0.3
+	supersededKeep = 0.2
+	nearDuplicate  = 0.8 // Jaccard of term sets above which a lower hit is dropped
+)
+
+var dated = map[string]bool{"episode": true, "task": true}
 
 // Search returns the best hits for query, optionally limited to one kind.
 func Search(cfg home.Config, query, kind string, limit int) ([]Hit, error) {
@@ -52,44 +74,97 @@ func Search(cfg home.Config, query, kind string, limit int) ([]Hit, error) {
 		return nil, err
 	}
 	df := map[string]int{}
+	total := 0
 	for _, d := range docs {
+		total += d.length
 		for t := range q {
 			if d.terms[t] > 0 {
 				df[t]++
 			}
 		}
 	}
-	var hits []Hit
-	for _, d := range docs {
-		s := score(d, q, df, len(docs))
-		if s > 0 {
-			hits = append(hits, Hit{Kind: d.kind, Path: d.path, Title: d.title, Snippet: snippet(d.text, q), Score: math.Round(s*100) / 100})
-		}
+	avg := 1.0
+	if len(docs) > 0 {
+		avg = math.Max(1, float64(total)/float64(len(docs)))
 	}
-	sort.Slice(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
-	if limit > 0 && len(hits) > limit {
-		hits = hits[:limit]
+	now := home.Now()
+	type scored struct {
+		d *doc
+		s float64
+	}
+	var ranked []scored
+	for i := range docs {
+		d := &docs[i]
+		s := bm25(d, q, df, len(docs), avg)
+		if s <= 0 {
+			continue
+		}
+		if dated[d.kind] && !d.modified.IsZero() {
+			age := now.Sub(d.modified).Hours() / 24
+			s *= 1 - decayShare + decayShare*math.Exp2(-math.Max(0, age)/halfLifeDays)
+		}
+		if d.superseded != "" {
+			s *= supersededKeep
+		}
+		ranked = append(ranked, scored{d, s})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].s > ranked[j].s })
+	var hits []Hit
+	var kept []*doc
+	seenTask := map[string]bool{}
+	for _, r := range ranked {
+		if limit > 0 && len(hits) >= limit {
+			break
+		}
+		// One hit per task directory (TASK.md and PLAN.md say the same thing).
+		if r.d.kind == "task" {
+			dir := filepath.Dir(r.d.path)
+			if seenTask[dir] {
+				continue
+			}
+			seenTask[dir] = true
+		}
+		if dupOf(r.d, kept) {
+			continue
+		}
+		kept = append(kept, r.d)
+		hits = append(hits, Hit{Kind: r.d.kind, Path: r.d.path, Title: r.d.title, Snippet: snippet(r.d.text, q),
+			Score: math.Round(r.s*100) / 100, Superseded: r.d.superseded})
 	}
 	return hits, nil
 }
 
-func score(d doc, q map[string]int, df map[string]int, n int) float64 {
+func bm25(d *doc, q, df map[string]int, n int, avg float64) float64 {
 	s, matched := 0.0, 0
-	title := Terms(d.title)
+	norm := k1 * (1 - b + b*float64(d.length)/avg)
 	for t := range q {
-		tf := d.terms[t]
+		tf := float64(d.terms[t])
 		if tf == 0 {
 			continue
 		}
 		matched++
-		idf := math.Log(1 + float64(n)/float64(1+df[t]))
-		s += idf * (1 + math.Log(float64(tf)))
-		if title[t] > 0 {
-			s += 2 * idf
-		}
+		idf := math.Log(1 + (float64(n)-float64(df[t])+0.5)/(float64(df[t])+0.5))
+		s += idf * tf * (k1 + 1) / (tf + norm)
 	}
 	// Reward covering more of the query over repeating one term.
 	return s * float64(matched) / float64(len(q))
+}
+
+func dupOf(d *doc, kept []*doc) bool {
+	for _, k := range kept {
+		inter, union := 0, len(k.terms)
+		for t := range d.terms {
+			if k.terms[t] > 0 {
+				inter++
+			} else {
+				union++
+			}
+		}
+		if union > 0 && float64(inter)/float64(union) >= nearDuplicate {
+			return true
+		}
+	}
+	return false
 }
 
 func load(cfg home.Config, only string) ([]doc, error) {
@@ -119,8 +194,7 @@ func load(cfg home.Config, only string) ([]doc, error) {
 				if err != nil {
 					return err
 				}
-				text := string(raw)
-				docs = append(docs, doc{kind: kind, path: path, title: titleOf(text, e.Name()), text: text, terms: Terms(text)})
+				docs = append(docs, newDoc(kind, path, string(raw), e))
 				return nil
 			})
 			if err != nil {
@@ -128,7 +202,27 @@ func load(cfg home.Config, only string) ([]doc, error) {
 			}
 		}
 	}
+	sort.Slice(docs, func(i, j int) bool { return docs[i].path < docs[j].path }) // stable ties
 	return docs, nil
+}
+
+func newDoc(kind, path, text string, e fs.DirEntry) doc {
+	d := doc{kind: kind, path: path, title: titleOf(text, e.Name()), text: text, terms: Terms(text)}
+	for t, n := range Terms(d.title) {
+		d.terms[t] += n * (titleWeight - 1)
+	}
+	for _, n := range d.terms {
+		d.length += n
+	}
+	if info, err := e.Info(); err == nil {
+		d.modified = info.ModTime()
+	}
+	if kind == "fact" {
+		if f, err := fm.Parse(text); err == nil {
+			d.superseded = f.Get("metadata.superseded_by")
+		}
+	}
+	return d
 }
 
 func wanted(kind, name string) bool {

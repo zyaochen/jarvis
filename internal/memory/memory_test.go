@@ -107,3 +107,30 @@ func TestApplyRespectsLimit(t *testing.T) {
 		t.Fatalf("a re-run must not reuse journal ids: %+v", again)
 	}
 }
+
+func TestSupersedeMarksOldFactAndRevertsCleanly(t *testing.T) {
+	dir := setup(t)
+	oldPath := filepath.Join(dir, "feedback_old.md")
+	oldBefore := read(t, oldPath)
+	op := Op{Op: "supersede", File: "feedback_old.md", Name: "new-way", Type: "feedback", Title: "New way",
+		Description: "the new way", Body: "Do it the new way.", Reason: "user changed their mind"}
+	entries, _, errs := Apply(dir, "2026-12-03", []Op{op}, 5)
+	if len(errs) > 0 || len(entries) != 2 || entries[0].Op != "add" || entries[1].Op != "supersede" {
+		t.Fatalf("supersede: %+v %v", entries, errs)
+	}
+	old := read(t, oldPath)
+	idx := read(t, filepath.Join(dir, "MEMORY.md"))
+	if !strings.Contains(old, "superseded_by: feedback_new_way.md") || !strings.Contains(old, "old body") {
+		t.Fatalf("old fact keeps its text and gains superseded_by:\n%s", old)
+	}
+	if strings.Contains(idx, "feedback_old.md") || !strings.Contains(idx, "feedback_new_way.md") {
+		t.Fatalf("index should drop the old fact and list the new one:\n%s", idx)
+	}
+	if _, _, errs := Apply(dir, "2026-12-04", []Op{op}, 5); len(errs) == 0 {
+		t.Fatal("superseding a superseded fact must fail")
+	}
+	must(t, Revert(dir, entries[1].ID))
+	if read(t, oldPath) != oldBefore || !strings.Contains(read(t, filepath.Join(dir, "MEMORY.md")), "feedback_old.md") {
+		t.Fatal("revert restores the old fact and its index line")
+	}
+}

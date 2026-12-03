@@ -55,6 +55,12 @@ func writeNight(b *strings.Builder, rep *sleep.Report) {
 		}
 		b.WriteString("\n")
 	}
+	if len(rep.Playbooks) > 0 {
+		fmt.Fprintf(b, "**新沉淀的做法**：%s（`jarvis playbook list`；总管召回时会用上）\n\n", strings.Join(rep.Playbooks, "，"))
+	}
+	if len(rep.Expired) > 0 {
+		fmt.Fprintf(b, "**过期作废的提案**：%d 条（挂了太久没处理，今后不再重复提）\n\n", len(rep.Expired))
+	}
 	if len(rep.SkillsDoctor) > 0 {
 		b.WriteString("**技能体检**\n")
 		for _, s := range rep.SkillsDoctor {
@@ -111,9 +117,15 @@ func writeProposals(b *strings.Builder) error {
 	if len(pending) == 0 {
 		return nil
 	}
+	// Newest first, three at most: a long list is a list nobody reads; the
+	// rest expire on their own (sleep.proposal_ttl_days).
 	fmt.Fprintf(b, "**待批提案（%d）**\n", len(pending))
-	for _, p := range pending {
+	for i := len(pending) - 1; i >= 0 && i >= len(pending)-3; i-- {
+		p := pending[i]
 		fmt.Fprintf(b, "- `%s` [%s] %s　批准：`jarvis proposal apply %s`\n", p.ID, p.Kind, p.Title, p.ID)
+	}
+	if len(pending) > 3 {
+		fmt.Fprintf(b, "- …另 %d 条：`jarvis proposal list`\n", len(pending)-3)
 	}
 	b.WriteString("\n")
 	return nil
@@ -154,13 +166,14 @@ func Save(date, text string) (string, error) {
 	return path, err
 }
 
-// Send delivers the brief through lark-cli. dryRun prints the request only.
-func Send(ctx context.Context, cfg home.Config, date, text string, dryRun bool) (string, error) {
+// Send delivers text as a Feishu DM through lark-cli. key makes the send
+// idempotent ("brief-<date>", "tick-<stamp>"); dryRun prints the request only.
+func Send(ctx context.Context, cfg home.Config, key, text string, dryRun bool) (string, error) {
 	if cfg.Brief.UserID == "" {
 		return "", errors.New("brief.user_id is empty in jarvis.json (run `jarvis init` after `lark-cli auth login`)")
 	}
 	args := []string{"im", "+messages-send", "--user-id", cfg.Brief.UserID, "--markdown", "-",
-		"--idempotency-key", "jarvis-brief-" + date}
+		"--idempotency-key", "jarvis-" + key}
 	if cfg.Brief.As != "" {
 		args = append(args, "--as", cfg.Brief.As)
 	}
@@ -176,4 +189,27 @@ func Send(ctx context.Context, cfg home.Config, date, text string, dryRun bool) 
 		return out.String(), fmt.Errorf("lark-cli send failed: %w: %s", err, oneLine(out.String(), 400))
 	}
 	return out.String(), nil
+}
+
+// Notify appends text to state/logs/notify.log and, when a recipient is
+// configured, sends it. Without one the log is the only delivery.
+func Notify(ctx context.Context, cfg home.Config, key, text string) (sent bool, err error) {
+	text = redact.String(text)
+	path := home.Path("state", "logs", "notify.log")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false, err
+	}
+	_, werr := fmt.Fprintf(f, "--- %s %s\n%s\n", home.Stamp(), key, text)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil || cfg.Brief.UserID == "" {
+		return false, werr
+	}
+	_, err = Send(ctx, cfg, key, text, false)
+	return err == nil, err
 }

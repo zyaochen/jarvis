@@ -40,6 +40,7 @@ type Run struct {
 	Family    string  `json:"family"`
 	Effort    string  `json:"effort,omitempty"`
 	Model     string  `json:"model,omitempty"`
+	Host      string  `json:"host,omitempty"` // ssh destination when the worker ran remotely
 	OK        bool    `json:"ok"`
 	Error     string  `json:"error,omitempty"`
 	TokensIn  int     `json:"tokens_in"`
@@ -75,6 +76,36 @@ type Verify struct {
 	Head     string      `json:"head,omitempty"` // worktree commit that was verified
 }
 
+// Critique is one cheap pre-check by `jarvis critic`.
+type Critique struct {
+	At       string   `json:"at"`
+	Preset   string   `json:"preset"`
+	Family   string   `json:"family"`
+	Score    int      `json:"score"`
+	Verdict  string   `json:"verdict"` // pass | rework
+	Findings []string `json:"findings,omitempty"`
+	RunN     int      `json:"run_n"`
+	Head     string   `json:"head,omitempty"`
+}
+
+// Candidate is one attempt of a best-of-N builder round.
+type Candidate struct {
+	RunN    int     `json:"run_n"`
+	Preset  string  `json:"preset"`
+	Green   bool    `json:"green"`
+	Tokens  int     `json:"tokens"`
+	CostUSD float64 `json:"cost_usd"`
+	Error   string  `json:"error,omitempty"`
+}
+
+// BestOf is one `jarvis run --best-of N` round; Winner indexes Candidates
+// (-1 when none went green and nothing was applied).
+type BestOf struct {
+	At         string      `json:"at"`
+	Candidates []Candidate `json:"candidates"`
+	Winner     int         `json:"winner"`
+}
+
 // Note is a free-form ledger entry.
 type Note struct {
 	At   string `json:"at"`
@@ -84,17 +115,19 @@ type Note struct {
 
 // Status is STATUS.json.
 type Status struct {
-	ID                 string    `json:"id"`
-	State              string    `json:"state"`
-	Created            string    `json:"created"`
-	Updated            string    `json:"updated"`
-	Summary            string    `json:"summary,omitempty"`
-	HumanInterventions int       `json:"human_interventions"`
-	RunSeq             int       `json:"run_seq"`
-	Runs               []Run     `json:"runs"`
-	Verifies           []Verify  `json:"verifies"`
-	Notes              []Note    `json:"notes"`
-	Worktree           *Worktree `json:"worktree,omitempty"`
+	ID                 string     `json:"id"`
+	State              string     `json:"state"`
+	Created            string     `json:"created"`
+	Updated            string     `json:"updated"`
+	Summary            string     `json:"summary,omitempty"`
+	HumanInterventions int        `json:"human_interventions"`
+	RunSeq             int        `json:"run_seq"`
+	Runs               []Run      `json:"runs"`
+	Verifies           []Verify   `json:"verifies"`
+	Notes              []Note     `json:"notes"`
+	Worktree           *Worktree  `json:"worktree,omitempty"`
+	Critiques          []Critique `json:"critiques,omitempty"`
+	BestOf             []BestOf   `json:"best_of,omitempty"`
 }
 
 // Task is a loaded task directory.
@@ -110,6 +143,12 @@ func (t *Task) Title() string    { return t.Doc.Get("title") }
 func (t *Task) Kind() string     { return t.Doc.Get("kind") }
 func (t *Task) Gate() string     { return t.Doc.Get("gate") }
 func (t *Task) Accept() []string { return t.Doc.List("accept") }
+
+// Playbook is the playbook the task declared it follows ("" if none).
+func (t *Task) Playbook() string { return t.Doc.Get("playbook") }
+
+// Source is who opened the task when it was not the director ("" otherwise).
+func (t *Task) Source() string { return t.Doc.Get("source") }
 
 // Workdir is where workers and acceptance commands run.
 func (t *Task) Workdir() string {
@@ -170,6 +209,8 @@ type NewOpts struct {
 	Gate       string
 	Workdir    string
 	Accept     []string
+	Source     string // who opened it when not the director, e.g. "schedule/weekly-report"
+	Playbook   string // playbook the plan follows; its score comes from how this task ends
 }
 
 // New creates the task directory, contract, plan stub and status.
@@ -191,6 +232,12 @@ func New(o NewOpts) (*Task, error) {
 	d.Set("kind", o.Kind)
 	d.Set("gate", o.Gate)
 	d.Set("workdir", o.Workdir)
+	if o.Source != "" {
+		d.Set("source", o.Source)
+	}
+	if o.Playbook != "" {
+		d.Set("playbook", o.Playbook)
+	}
 	d.Set("created", home.Stamp())
 	d.SetList("accept", o.Accept)
 	d.Body = fmt.Sprintf("\n## Goal\n\n%s\n\n## Boundaries\n\n%s\n", o.Goal, orNone(o.Boundaries))

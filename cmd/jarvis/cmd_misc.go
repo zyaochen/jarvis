@@ -17,7 +17,7 @@ import (
 
 func cmdRecall(_ context.Context, args []string) error {
 	fs := newFlags("recall")
-	kind := fs.String("kind", "", "fact | profile | episode | task")
+	kind := fs.String("kind", "", "fact | profile | episode | task | playbook")
 	limit := fs.Int("limit", 8, "max hits")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := fs.Parse(args); err != nil {
@@ -27,9 +27,13 @@ func cmdRecall(_ context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	hits, err := recall.Search(cfg, strings.Join(fs.Args(), " "), *kind, *limit)
+	query := strings.Join(fs.Args(), " ")
+	hits, err := recall.Search(cfg, query, *kind, *limit)
 	if err != nil {
 		return err
+	}
+	if err := recall.Record(query, hits); err != nil {
+		fmt.Fprintln(os.Stderr, "warning: recall log:", err)
 	}
 	if *asJSON {
 		return printJSON(hits)
@@ -38,7 +42,11 @@ func cmdRecall(_ context.Context, args []string) error {
 		fmt.Println("(nothing recalled)")
 	}
 	for _, h := range hits {
-		fmt.Printf("[%s %.1f] %s\n    %s\n    %s\n", h.Kind, h.Score, h.Title, h.Path, h.Snippet)
+		note := ""
+		if h.Superseded != "" {
+			note = "  (superseded by " + h.Superseded + ")"
+		}
+		fmt.Printf("[%s %.1f] %s%s\n    %s\n    %s\n", h.Kind, h.Score, h.Title, note, h.Path, h.Snippet)
 	}
 	return nil
 }

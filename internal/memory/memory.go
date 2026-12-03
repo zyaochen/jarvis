@@ -21,10 +21,11 @@ import (
 // Op is one proposed fact change.
 //
 // The consolidating model sees only the fact catalog, not fact bodies, so it
-// may never replace existing text: update appends, and retire is only
+// may never replace existing text: update appends, supersede adds a new fact
+// and marks the old one invalid without deleting it, and retire is only
 // proposed (see Apply) until the human approves it.
 type Op struct {
-	Op          string   `json:"op"` // add | update (append) | retire
+	Op          string   `json:"op"` // add | update (append) | supersede (File = old fact) | retire
 	Name        string   `json:"name"`
 	File        string   `json:"file"`
 	Type        string   `json:"type"`
@@ -85,6 +86,20 @@ func Apply(dir, date string, ops []Op, max int) ([]Entry, []Op, []error) {
 		}
 		if len(done) >= max {
 			errs = append(errs, fmt.Errorf("op %d (%s %s) skipped: nightly limit %d reached", i, op.Op, op.Name+op.File, max))
+			continue
+		}
+		if op.Op == "supersede" {
+			es, err := supersede(dir, date, op)
+			for _, e := range es {
+				if jerr := journal(&e, fmt.Sprintf("%s-%02d-%s", date, len(prior)+len(done)+1, e.Op), op); jerr != nil {
+					err = errors.Join(err, jerr)
+					continue
+				}
+				done = append(done, e)
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("op %d (supersede %s): %w", i, op.File, err))
+			}
 			continue
 		}
 		e, err := applyOne(dir, date, op)
@@ -180,6 +195,42 @@ func update(dir, date string, op Op) (Entry, error) {
 	return Entry{Op: "update", File: op.File, Before: before, After: after}, nil
 }
 
+// supersede adds the new fact, then marks the old one with superseded_by and
+// invalid_at and drops it from MEMORY.md, so sessions stop loading it while
+// its text stays (recall still finds it, ranked down). Two journal entries,
+// each revertible on its own.
+func supersede(dir, date string, op Op) ([]Entry, error) {
+	path, before, err := existing(dir, op.File)
+	if err != nil {
+		return nil, err
+	}
+	old, err := fm.Parse(before)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op.File, err)
+	}
+	if by := old.Get("metadata.superseded_by"); by != "" {
+		return nil, fmt.Errorf("%s is already superseded by %s", op.File, by)
+	}
+	added, err := add(dir, op)
+	if err != nil {
+		return nil, err
+	}
+	old.Set("metadata.superseded_by", added.File)
+	old.Set("metadata.invalid_at", date)
+	after := old.String()
+	idxBefore, idxAfter, err := editIndex(dir, op.File, "")
+	if err != nil {
+		return []Entry{added}, err
+	}
+	if err := home.WriteFile(path, []byte(after)); err != nil {
+		return []Entry{added}, err
+	}
+	if err := writeIndex(dir, idxAfter); err != nil {
+		return []Entry{added}, err
+	}
+	return []Entry{added, {Op: "supersede", File: op.File, Before: before, After: after, IndexBefore: idxBefore, IndexAfter: idxAfter}}, nil
+}
+
 func retire(dir string, op Op) (Entry, error) {
 	path, before, err := existing(dir, op.File)
 	if err != nil {
@@ -217,6 +268,7 @@ func render(name, desc, typ, body string) string {
 	d.Set("description", redact.String(desc))
 	d.Set("metadata.type", typ)
 	d.Set("metadata.source", "jarvis-sleep")
+	d.Set("metadata.valid_from", home.Now().Format("2006-01-02"))
 	d.Body = "\n" + strings.TrimSpace(redact.String(body)) + "\n"
 	return d.String()
 }
@@ -341,8 +393,9 @@ func restoreIndexLine(dir string, e Entry) error {
 	return writeIndex(dir, after)
 }
 
-// Catalog summarizes existing facts for the consolidation prompt.
-func Catalog(dir string) (string, error) {
+// Catalog summarizes existing facts for the consolidation prompt; note, if
+// set, adds a remark per file (recall counts).
+func Catalog(dir string, note func(file string) string) (string, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.md"))
 	if err != nil {
 		return "", err
@@ -365,7 +418,14 @@ func Catalog(dir string) (string, error) {
 		if typ == "" {
 			typ = d.Get("type")
 		}
-		fmt.Fprintf(&b, "- %s [%s] %s — %s\n", filepath.Base(f), typ, d.Get("name"), d.Get("description"))
+		extra := ""
+		if by := d.Get("metadata.superseded_by"); by != "" {
+			extra = "（已失效，被 " + by + " 取代；不要 update）"
+		}
+		if note != nil {
+			extra += note(filepath.Base(f))
+		}
+		fmt.Fprintf(&b, "- %s [%s] %s — %s%s\n", filepath.Base(f), typ, d.Get("name"), d.Get("description"), extra)
 	}
 	return b.String(), nil
 }

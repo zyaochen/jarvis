@@ -8,10 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zyaochen/jarvis/internal/fakebin"
 	"github.com/zyaochen/jarvis/internal/gitx"
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/runner"
 	"github.com/zyaochen/jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/tick"
 )
 
 func TestFlagsInterleaveWithPositionals(t *testing.T) {
@@ -91,5 +93,62 @@ func TestInitSeedsASeparateHome(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(home.Path("CLAUDE.md")); string(b) != "mine\n" {
 		t.Fatalf("init overwrote CLAUDE.md: %q", b)
+	}
+}
+
+func TestDispatchParksATaskTheDirectorLeftOpen(t *testing.T) {
+	t.Setenv("JARVIS_HOME", t.TempDir())
+	if err := home.WriteJSON(home.Path("jarvis.json"), home.Default()); err != nil {
+		t.Fatal(err)
+	}
+	fakebin.ClaudeResult(t, "I wrote a plan and stopped.", "")
+	tk, err := task.New(task.NewOpts{Title: "T", Goal: "g", Accept: []string{"true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdDispatch(context.Background(), []string{tk.ID}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := task.Load(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status.State != task.AwaitingHuman || len(after.Status.Runs) != 1 || after.Status.Runs[0].Role != "director" {
+		t.Fatalf("an unfinished background task must be parked for the human: %+v", after.Status)
+	}
+	if _, err := os.Stat(filepath.Join(tick.PidDir(), tk.ID+".pid")); !os.IsNotExist(err) {
+		t.Fatalf("pid file should be gone: %v", err)
+	}
+}
+
+func TestRunOnHostSyncsTheWorkdirBack(t *testing.T) {
+	t.Setenv("JARVIS_HOME", t.TempDir())
+	cfg := home.Default()
+	cfg.Hosts = map[string]home.Host{"dev": {SSH: "devbox", Root: t.TempDir()}}
+	if err := home.WriteJSON(home.Path("jarvis.json"), cfg); err != nil {
+		t.Fatal(err)
+	}
+	fakebin.LocalSSH(t, "devbox")
+	fakebin.Install(t, "llm-relay", `cat > /dev/null; echo built > out.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","total_cost_usd":0.02,"usage":{"input_tokens":1,"output_tokens":1}}'`)
+	tk, err := task.New(task.NewOpts{Title: "T", Goal: "g", Accept: []string{"test -s out.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdRun(context.Background(), []string{"--task", tk.ID, "--preset", "cta", "--host", "dev", "--", "build"}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(tk.Workdir(), "out.txt")); err != nil || string(raw) != "built\n" {
+		t.Fatalf("result not pulled back: %q %v", raw, err)
+	}
+	after, err := task.Load(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Status.Runs) != 1 || after.Status.Runs[0].Host != "devbox" {
+		t.Fatalf("run must record the host: %+v", after.Status.Runs)
+	}
+	if err := cmdRun(context.Background(), []string{"--task", tk.ID, "--preset", "cta", "--host", "nope", "--", "x"}); err == nil {
+		t.Fatal("unknown host must fail")
 	}
 }
