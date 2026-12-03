@@ -1,0 +1,14 @@
+{
+  "id": "data-agg",
+  "title": "Aggregate sales by region",
+  "kind": "other",
+  "timeout_min": 15,
+  "prompt": "工作目录里有 input.csv（region,amount，含表头，可能有空行和首尾空格）。生成 summary.json：形如 {\"by_region\": {\"<region>\": <amount 之和>}, \"total\": <总和>}，金额为数字。再写一个可复跑的 agg.sh 从 input.csv 生成 summary.json。",
+  "setup": [
+    "printf 'region,amount\\n us ,10.5\\neu,4\\n\\nus,2\\napac, 7 \\neu,1.5\\n' > input.csv"
+  ],
+  "accept": [
+    "jq -e '.by_region.us == 12.5 and .by_region.eu == 5.5 and .by_region.apac == 7 and .total == 25' summary.json",
+    "test -x agg.sh && rm -f summary.json && ./agg.sh && jq -e '.total == 25' summary.json"
+  ]
+}

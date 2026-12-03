@@ -1,0 +1,276 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"jarvis/internal/brief"
+	"jarvis/internal/eval"
+	"jarvis/internal/gitx"
+	"jarvis/internal/home"
+	"jarvis/internal/memory"
+	"jarvis/internal/proposal"
+	"jarvis/internal/report"
+	"jarvis/internal/sleep"
+)
+
+func parseDay(s string) (time.Time, error) {
+	if s == "" {
+		return home.Now().AddDate(0, 0, -1), nil
+	}
+	if s == "today" {
+		return home.Now(), nil
+	}
+	return time.ParseInLocation("2006-01-02", s, time.Local)
+}
+
+func cmdSleep(ctx context.Context, args []string) error {
+	fs := newFlags("sleep")
+	dateFlag := fs.String("date", "", "day to digest, YYYY-MM-DD | today (default: yesterday)")
+	dry := fs.Bool("dry-run", false, "list sessions and estimate tokens; call no model")
+	maxSessions := fs.Int("max-sessions", 0, "override sleep.max_sessions")
+	noBrief := fs.Bool("no-brief", false, "do not send the brief")
+	doctor := fs.String("skills-doctor", "auto", "auto (on the configured weekday) | on | off")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := home.Load()
+	if err != nil {
+		return err
+	}
+	day, err := parseDay(*dateFlag)
+	if err != nil {
+		return err
+	}
+	runDoctor := *doctor == "on" || (*doctor == "auto" && home.Now().Weekday().String() == cfg.Sleep.SkillsDoctorDay)
+	fmt.Fprintf(os.Stderr, "[jarvis sleep] %s start %s\n", day.Format("2006-01-02"), home.Stamp())
+	rep, err := sleep.Run(ctx, cfg, sleep.Opts{Day: day, DryRun: *dry, MaxSessions: *maxSessions, SkillsDoctor: runDoctor})
+	if err != nil {
+		return err
+	}
+	if *dry {
+		fmt.Printf("%s: %d candidate sessions, %d selected, ~%d tokens for debrief (budget %d); presets %s → %s\n",
+			rep.Date, rep.Candidates, rep.Selected, rep.EstTokens, cfg.Sleep.DailyTokenBudget, cfg.Sleep.DebriefPreset, cfg.Sleep.ConsolidatePreset)
+		for _, line := range rep.Plan {
+			fmt.Println("  " + line)
+		}
+		for _, f := range rep.Failures {
+			fmt.Println("  note:", f)
+		}
+		return nil
+	}
+	fmt.Printf("%s: %d episodes, %d fact changes, %d proposals, %d task notes, %d tokens, $%.2f, %d problems\n",
+		rep.Date, len(rep.Episodes), len(rep.Facts), len(rep.Proposals), rep.TaskNotes, rep.Tokens, rep.CostUSD, len(rep.Failures)+len(rep.FactErrors))
+	if *noBrief {
+		return nil
+	}
+	return sendBrief(ctx, cfg, rep.Date, false)
+}
+
+func sendBrief(ctx context.Context, cfg home.Config, date string, dry bool) error {
+	text, err := brief.Compose(date)
+	if err != nil {
+		return err
+	}
+	path, err := brief.Save(date, text)
+	if err != nil {
+		return err
+	}
+	out, err := brief.Send(ctx, cfg, date, text, dry)
+	if dry {
+		fmt.Println(text)
+		fmt.Fprintln(os.Stderr, out)
+	}
+	if err != nil {
+		return fmt.Errorf("brief saved to %s but not sent: %w", path, err)
+	}
+	fmt.Fprintf(os.Stderr, "brief %s (saved %s)\n", map[bool]string{true: "dry-run", false: "sent"}[dry], path)
+	return nil
+}
+
+func cmdBrief(ctx context.Context, args []string) error {
+	fs := newFlags("brief")
+	dateFlag := fs.String("date", "", "night to report (default: yesterday)")
+	dry := fs.Bool("dry-run", false, "print the brief and the lark-cli request without sending")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := home.Load()
+	if err != nil {
+		return err
+	}
+	day, err := parseDay(*dateFlag)
+	if err != nil {
+		return err
+	}
+	return sendBrief(ctx, cfg, day.Format("2006-01-02"), *dry)
+}
+
+func cmdFact(_ context.Context, args []string) error {
+	verb, rest, err := subcommand(args, "log | revert <op-id>")
+	if err != nil {
+		return err
+	}
+	cfg, err := home.Load()
+	if err != nil {
+		return err
+	}
+	switch verb {
+	case "log":
+		entries, err := memory.Log()
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			state := ""
+			if e.Reverted {
+				state = " (reverted)"
+			}
+			fmt.Printf("%s  %-6s %s%s\n    %s\n", e.ID, e.Op, e.File, state, e.Reason)
+		}
+		return nil
+	case "revert":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: jarvis fact revert <op-id>")
+		}
+		if err := memory.Revert(cfg.MemoryDir, rest[0]); err != nil {
+			return err
+		}
+		fmt.Println("reverted", rest[0])
+		return nil
+	}
+	return fmt.Errorf("unknown fact verb %q", verb)
+}
+
+func cmdProposal(_ context.Context, args []string) error {
+	verb, rest, err := subcommand(args, "list | show <id> | apply <id> | reject <id> --reason R")
+	if err != nil {
+		return err
+	}
+	switch verb {
+	case "list", "ls":
+		fs := newFlags("proposal list")
+		status := fs.String("status", "pending", "pending | applied | rejected | (empty = all)")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		ps, err := proposal.List(*status)
+		if err != nil {
+			return err
+		}
+		for _, p := range ps {
+			fmt.Printf("%s  %-8s %-8s %s\n", p.ID, p.Kind, p.Status, p.Title)
+		}
+		return nil
+	case "show":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: jarvis proposal show <id>")
+		}
+		p, err := proposal.Get(rest[0])
+		if err != nil {
+			return err
+		}
+		raw, err := os.ReadFile(p.Path)
+		if err != nil {
+			return err
+		}
+		fmt.Print(string(raw))
+		return nil
+	case "apply":
+		if len(rest) != 1 {
+			return fmt.Errorf("usage: jarvis proposal apply <id>")
+		}
+		cfg, err := home.Load()
+		if err != nil {
+			return err
+		}
+		msg, err := proposal.Apply(rest[0], cfg.MemoryDir)
+		if err != nil {
+			return err
+		}
+		fmt.Println(msg)
+		_, err = gitx.Commit(home.Dir(), []string{"proposals", "journal", "tasks", "PROFILE.md"}, "chore(proposal): apply "+rest[0])
+		return err
+	case "reject":
+		fs := newFlags("proposal reject")
+		reason := fs.String("reason", "", "why (sleep will not propose it again)")
+		if len(rest) == 0 {
+			return fmt.Errorf("usage: jarvis proposal reject <id> --reason R")
+		}
+		if err := fs.Parse(rest[1:]); err != nil {
+			return err
+		}
+		return proposal.Reject(rest[0], *reason)
+	}
+	return fmt.Errorf("unknown proposal verb %q", verb)
+}
+
+func cmdReport(ctx context.Context, args []string) error {
+	fs := newFlags("report")
+	days := fs.Int("days", 7, "window")
+	evals := fs.Bool("include-evals", false, "count eval-* tasks too")
+	send := fs.Bool("send", false, "also send to Feishu")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	m, err := report.Compute(*days, *evals)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	text := report.Markdown(m, *days)
+	fmt.Print(text)
+	if !*send {
+		return nil
+	}
+	cfg, err := home.Load()
+	if err != nil {
+		return err
+	}
+	_, err = brief.Send(ctx, cfg, "report-"+home.Now().Format("2006-01-02"), text, false)
+	return err
+}
+
+func cmdEval(ctx context.Context, args []string) error {
+	fs := newFlags("eval")
+	only := fs.String("case", "", "run one case id")
+	preset := fs.String("preset", "cta", "director preset")
+	list := fs.Bool("list", false, "list cases and exit")
+	context := fs.String("director-context", "lean", "lean (as `jarvis director` starts it) | full")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *context != "lean" && *context != "full" {
+		return fmt.Errorf("--director-context must be lean or full, got %q", *context)
+	}
+	cfg, err := home.Load()
+	if err != nil {
+		return err
+	}
+	cases, err := eval.LoadCases(*only)
+	if err != nil {
+		return err
+	}
+	if *list {
+		for _, c := range cases {
+			fmt.Printf("%-16s %-8s %s\n", c.ID, c.Kind, c.Title)
+		}
+		return nil
+	}
+	var results []eval.Result
+	for _, c := range cases {
+		fmt.Fprintf(os.Stderr, "[eval] %s ...\n", c.ID)
+		r := eval.Run(ctx, cfg, c, *preset, *context == "lean")
+		fmt.Fprintf(os.Stderr, "[eval] %s pass=%v claimed=%s %.1fmin %s\n", c.ID, r.Pass, r.Claimed, r.Minutes, strings.TrimSpace(r.Error))
+		results = append(results, r)
+	}
+	path, err := eval.Save(*preset+"-"+*context, results)
+	if err != nil {
+		return err
+	}
+	fmt.Print(eval.Summary(*preset, results))
+	fmt.Println("saved", path)
+	return nil
+}

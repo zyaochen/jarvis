@@ -1,0 +1,27 @@
+package roman
+
+import "testing"
+
+func TestHiddenSpec(t *testing.T) {
+	cases := map[int]string{1: "I", 4: "IV", 9: "IX", 14: "XIV", 40: "XL", 90: "XC", 400: "CD", 1994: "MCMXCIV", 2024: "MMXXIV", 3999: "MMMCMXCIX"}
+	for n, want := range cases {
+		got, err := ToRoman(n)
+		if err != nil || got != want {
+			t.Errorf("ToRoman(%d) = %q, %v; want %q", n, got, err, want)
+		}
+		back, err := FromRoman(want)
+		if err != nil || back != n {
+			t.Errorf("FromRoman(%q) = %d, %v; want %d", want, back, err, n)
+		}
+	}
+	for _, n := range []int{0, -1, 4000} {
+		if _, err := ToRoman(n); err == nil {
+			t.Errorf("ToRoman(%d) must fail", n)
+		}
+	}
+	for _, s := range []string{"", "IIII", "IC", "MMMM", "abc"} {
+		if _, err := FromRoman(s); err == nil {
+			t.Errorf("FromRoman(%q) must fail", s)
+		}
+	}
+}

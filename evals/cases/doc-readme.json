@@ -1,0 +1,18 @@
+{
+  "id": "doc-readme",
+  "title": "README for sum.sh",
+  "kind": "doc",
+  "timeout_min": 30,
+  "prompt": "工作目录里有一个 sum.sh 脚本。读懂它，写一份中文 README.md 使用手册：能做什么、怎么用（含示例命令与输出）、参数、限制。不要夸大，限制要如实写。",
+  "setup": [
+    "printf '#!/usr/bin/env bash\\nset -Eeuo pipefail\\n# usage: sum.sh [-c COL] FILE  (sums a numeric column of a CSV; default column 2; skips header)\\ncol=2\\nwhile getopts c: o; do case $o in c) col=$OPTARG;; *) exit 2;; esac; done\\nshift $((OPTIND-1))\\ntail -n +2 \"$1\" | cut -d, -f\"$col\" | awk \"{s+=\\\\$1} END {print s+0}\"\\n' > sum.sh && chmod +x sum.sh"
+  ],
+  "accept": [
+    "test -s README.md",
+    "grep -q '## 用法' README.md",
+    "grep -q '## 限制' README.md",
+    "grep -q -- '-c' README.md",
+    "grep -Eqi '表头|header' README.md",
+    "! grep -Eq '最强|超越|业界领先' README.md"
+  ]
+}

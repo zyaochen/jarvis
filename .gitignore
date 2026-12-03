@@ -1,0 +1,20 @@
+# runtime state: logs, inbox, processed sessions, sleep scratch, gate log
+state/
+# raw worker event streams can echo secrets; the parsed run summaries are kept
+tasks/*/runs/*.jsonl
+# eval tasks and their scratch workdirs
+tasks/eval-*/
+.claude/settings.local.json
+*.tmp
+/jarvis
+tasks/*/.lock
+# personal data written by `jarvis init` and daily use; never commit it
+/jarvis.json
+/PROFILE.md
+/.claude/
+/tasks/
+/episodes/
+/proposals/
+/journal/
+/archive/
+/evals/results/

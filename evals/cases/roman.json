@@ -1,0 +1,14 @@
+{
+  "id": "roman",
+  "title": "Roman numeral package",
+  "kind": "code",
+  "timeout_min": 20,
+  "prompt": "在工作目录里写一个 Go 包 roman（go.mod 已建好，module roman）：ToRoman(n int) (string, error) 支持 1..3999，越界报错；FromRoman(s string) (int, error) 只接受规范写法（拒绝 IIII、IC、MMMM、空串、非法字符）。附上你自己的单测。",
+  "setup": [
+    "go mod init roman >/dev/null 2>&1"
+  ],
+  "accept": [
+    "go vet ./...",
+    "cp \"${JARVIS_HOME:-$HOME/jarvis}/evals/fixtures/roman/hidden_test.go.txt\" ./zz_hidden_test.go && go test ./..."
+  ]
+}
