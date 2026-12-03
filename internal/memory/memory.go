@@ -13,9 +13,9 @@ import (
 	"sort"
 	"strings"
 
-	"jarvis/internal/fm"
-	"jarvis/internal/home"
-	"jarvis/internal/redact"
+	"github.com/zyaochen/jarvis/internal/fm"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/redact"
 )
 
 // Op is one proposed fact change.

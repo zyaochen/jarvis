@@ -16,12 +16,12 @@ import (
 	"sync"
 	"time"
 
-	"jarvis/internal/fm"
-	"jarvis/internal/home"
-	"jarvis/internal/memory"
-	"jarvis/internal/redact"
-	"jarvis/internal/runner"
-	"jarvis/internal/sessions"
+	"github.com/zyaochen/jarvis/internal/fm"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/redact"
+	"github.com/zyaochen/jarvis/internal/runner"
+	"github.com/zyaochen/jarvis/internal/sessions"
 )
 
 // Opts control one sleep.

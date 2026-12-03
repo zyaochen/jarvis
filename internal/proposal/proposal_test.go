@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"jarvis/internal/home"
-	"jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/memory"
 )
 
 func TestInsertUnder(t *testing.T) {

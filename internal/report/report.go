@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/home"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Metrics over a window of tasks.

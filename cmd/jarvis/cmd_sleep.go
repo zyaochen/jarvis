@@ -7,14 +7,14 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/brief"
-	"jarvis/internal/eval"
-	"jarvis/internal/gitx"
-	"jarvis/internal/home"
-	"jarvis/internal/memory"
-	"jarvis/internal/proposal"
-	"jarvis/internal/report"
-	"jarvis/internal/sleep"
+	"github.com/zyaochen/jarvis/internal/brief"
+	"github.com/zyaochen/jarvis/internal/eval"
+	"github.com/zyaochen/jarvis/internal/gitx"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/proposal"
+	"github.com/zyaochen/jarvis/internal/report"
+	"github.com/zyaochen/jarvis/internal/sleep"
 )
 
 func parseDay(s string) (time.Time, error) {
@@ -78,6 +78,11 @@ func sendBrief(ctx context.Context, cfg home.Config, date string, dry bool) erro
 	path, err := brief.Save(date, text)
 	if err != nil {
 		return err
+	}
+	if cfg.Brief.UserID == "" && !dry {
+		// Feishu is optional: without a recipient the brief stays a file.
+		fmt.Fprintf(os.Stderr, "brief saved %s (not sent: brief.user_id is empty)\n", path)
+		return nil
 	}
 	out, err := brief.Send(ctx, cfg, date, text, dry)
 	if dry {

@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/gitx"
-	"jarvis/internal/home"
-	"jarvis/internal/memory"
-	"jarvis/internal/proposal"
-	"jarvis/internal/redact"
-	"jarvis/internal/runner"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/gitx"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/proposal"
+	"github.com/zyaochen/jarvis/internal/redact"
+	"github.com/zyaochen/jarvis/internal/runner"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 func consolidate(ctx context.Context, cfg home.Config, date string, eps []Episode, inbox []string, rep *Report) (ConsolidateOutput, error) {

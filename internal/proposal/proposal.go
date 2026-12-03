@@ -12,11 +12,11 @@ import (
 	"sort"
 	"strings"
 
-	"jarvis/internal/fm"
-	"jarvis/internal/home"
-	"jarvis/internal/memory"
-	"jarvis/internal/redact"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/fm"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/redact"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Proposal kinds.

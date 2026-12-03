@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"jarvis/internal/fakebin"
-	"jarvis/internal/home"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/fakebin"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 func newTask(t *testing.T, accept ...string) *task.Task {

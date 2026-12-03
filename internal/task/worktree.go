@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"jarvis/internal/gitx"
-	"jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/gitx"
+	"github.com/zyaochen/jarvis/internal/home"
 )
 
 // Worktree is the git worktree a task's workers edit instead of the live

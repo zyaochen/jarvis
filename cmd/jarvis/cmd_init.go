@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,10 +14,21 @@ import (
 	"text/template"
 	"time"
 
-	"jarvis/internal/home"
+	"github.com/zyaochen/jarvis"
+	"github.com/zyaochen/jarvis/internal/gitx"
+	"github.com/zyaochen/jarvis/internal/home"
 )
 
-func cmdInit(_ context.Context, _ []string) error {
+func cmdInit(_ context.Context, args []string) error {
+	fs := newFlags("init")
+	printDirector := fs.Bool("print-director", false, "print the built-in director CLAUDE.md and exit")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *printDirector {
+		_, err := os.Stdout.Write(jarvis.Director)
+		return err
+	}
 	for _, d := range []string{"tasks", "episodes", "proposals", "journal/facts", "archive", "state/logs", "evals/cases", "evals/results"} {
 		if err := os.MkdirAll(home.Path(d), 0o755); err != nil {
 			return err
@@ -30,6 +42,8 @@ func cmdInit(_ context.Context, _ []string) error {
 		path string
 		data func() ([]byte, error)
 	}{
+		{home.Path("CLAUDE.md"), func() ([]byte, error) { return jarvis.Director, nil }},
+		{home.Path(".gitignore"), func() ([]byte, error) { return []byte(homeIgnore), nil }},
 		{home.Path("jarvis.json"), func() ([]byte, error) { return json.MarshalIndent(cfg, "", "  ") }},
 		{home.Path("PROFILE.md"), func() ([]byte, error) { return []byte(profileSeed), nil }},
 		{home.Path(".claude", "settings.json"), projectSettings},
@@ -52,9 +66,61 @@ func cmdInit(_ context.Context, _ []string) error {
 		}
 		fmt.Println("create ", s.path)
 	}
-	if cfg.Brief.UserID == "" {
-		fmt.Println("note: lark-cli user identity not found; set brief.user_id in jarvis.json")
+	if err := seedEvals(); err != nil {
+		return err
 	}
+	if err := initRepo(); err != nil {
+		return err
+	}
+	if cfg.Brief.UserID == "" {
+		fmt.Println("note: no lark-cli user found; morning briefs are saved under episodes/ but not sent (set brief.user_id to send them)")
+	}
+	return nil
+}
+
+// homeIgnore keeps runtime state and raw transcripts out of the home's git
+// history; tasks, episodes, proposals and the fact journal are committed.
+const homeIgnore = `# runtime state: logs, processed sessions, sleep scratch, gate log, worktrees
+state/
+# raw worker event streams can echo secrets; the parsed run summaries are kept
+tasks/*/runs/*.jsonl
+tasks/*/.lock
+# eval tasks and their scratch workdirs
+tasks/eval-*/
+.claude/settings.local.json
+*.tmp
+`
+
+// seedEvals copies the built-in eval cases and fixtures into the home,
+// keeping any file that is already there.
+func seedEvals() error {
+	return fs.WalkDir(jarvis.Evals, "evals", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		dst := home.Path(filepath.FromSlash(path))
+		if _, err := os.Stat(dst); err == nil {
+			return nil
+		}
+		data, err := jarvis.Evals.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fmt.Println("create ", dst)
+		return home.WriteFile(dst, data)
+	})
+}
+
+// initRepo makes the home a git repository: every fact change, proposal
+// decision and brief is committed there, so the history is reviewable.
+func initRepo() error {
+	if _, err := gitx.Run(home.Dir(), "rev-parse", "--is-inside-work-tree"); err == nil {
+		return nil
+	}
+	if out, err := gitx.Run(home.Dir(), "init", "-q"); err != nil {
+		return fmt.Errorf("git init %s: %v: %s", home.Dir(), err, out)
+	}
+	fmt.Println("git init", home.Dir())
 	return nil
 }
 
@@ -136,7 +202,23 @@ func cmdDoctor(ctx context.Context, _ []string) error {
 	}
 	_, merr := os.Stat(filepath.Join(cfg.MemoryDir, "MEMORY.md"))
 	checks = append(checks, check{"memory dir", merr == nil, cfg.MemoryDir})
-	checks = append(checks, check{"brief.user_id", cfg.Brief.UserID != "", cfg.Brief.UserID})
+	// The brief is optional: without a recipient it is only saved locally.
+	recipient := cfg.Brief.UserID
+	if recipient == "" {
+		recipient = "(empty: briefs are saved, not sent)"
+	}
+	checks = append(checks, check{"brief.user_id", true, recipient})
+	_, gerr := gitx.Run(home.Dir(), "rev-parse", "--is-inside-work-tree")
+	checks = append(checks, check{"home is a git repo", gerr == nil, home.Dir()})
+	// An edited CLAUDE.md is fine; a stale one misses rules a newer binary relies on.
+	director, derr := os.ReadFile(home.Path("CLAUDE.md"))
+	note := "same as built-in"
+	if derr != nil {
+		note = derr.Error()
+	} else if !bytes.Equal(bytes.TrimSpace(director), bytes.TrimSpace(jarvis.Director)) {
+		note = "differs from built-in (your edits, or an older copy; compare with: jarvis init --print-director)"
+	}
+	checks = append(checks, check{"director CLAUDE.md", derr == nil, note})
 	_, serr := os.Stat(home.Path(".claude", "settings.json"))
 	checks = append(checks, check{"director settings", serr == nil, home.Path(".claude", "settings.json")})
 	for _, j := range jobs(cfg) {

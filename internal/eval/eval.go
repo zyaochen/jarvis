@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/home"
-	"jarvis/internal/runner"
-	"jarvis/internal/task"
-	"jarvis/internal/verify"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/runner"
+	"github.com/zyaochen/jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/verify"
 )
 
 // Case is one evals/cases/<id>.json.

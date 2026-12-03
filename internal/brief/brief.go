@@ -11,12 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"jarvis/internal/gitx"
-	"jarvis/internal/home"
-	"jarvis/internal/proposal"
-	"jarvis/internal/redact"
-	"jarvis/internal/sleep"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/gitx"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/proposal"
+	"github.com/zyaochen/jarvis/internal/redact"
+	"github.com/zyaochen/jarvis/internal/sleep"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Compose builds the brief for the night of date.

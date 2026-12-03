@@ -13,8 +13,8 @@ import (
 	"strings"
 	"unicode"
 
-	"jarvis/internal/home"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Hit is one search result.

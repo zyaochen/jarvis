@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"syscall"
 
-	"jarvis/internal/home"
-	"jarvis/internal/runner"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/runner"
 )
 
 // cmdDirector replaces this process with an interactive director session.

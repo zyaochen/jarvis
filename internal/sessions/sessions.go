@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/home"
-	"jarvis/internal/redact"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/redact"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Session is one transcript selected for the debrief.
