@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"jarvis/internal/fakebin"
-	"jarvis/internal/home"
-	"jarvis/internal/memory"
-	"jarvis/internal/proposal"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/fakebin"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/proposal"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 const transcript = `{"type":"user","cwd":"/Users/x/docs","message":{"role":"user","content":"改一下分享稿，结论先行"}}

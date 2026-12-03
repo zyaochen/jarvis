@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/gate"
-	"jarvis/internal/home"
-	"jarvis/internal/proposal"
-	"jarvis/internal/recall"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/gate"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/proposal"
+	"github.com/zyaochen/jarvis/internal/recall"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 func cmdRecall(_ context.Context, args []string) error {

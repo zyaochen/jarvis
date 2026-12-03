@@ -6,15 +6,15 @@ Jarvis 是我自己用的任务总管：我提需求，它拆解、写验收契�
 
 ## 快速开始
 
-前提：`go`、`llm-relay`（presets `ccl` / `ccm` / `cta` / `cxr` 已配好）、`claude`、`codex`、`jq`；发晨报需要已登录的 `lark-cli`。只在 macOS 上用过（定时任务用 launchd）。
+前提：Go 1.26+（见 `go.mod`）、`llm-relay`（presets `ccl` / `ccm` / `cta` / `cxr` 已配好）、`claude`、`codex`、`git`、`jq`。想把晨报发到飞书还需要已登录的 `lark-cli`，没有也能用，晨报只存在本地。只在 macOS 上用过（定时任务用 launchd）。
 
 ```sh
-git clone https://github.com/zyaochen/jarvis ~/jarvis   # 代码目录就是 Jarvis 的家目录，任务和记忆都写在这里
-cd ~/jarvis
-go build -o ~/.local/bin/jarvis ./cmd/jarvis
-jarvis init       # 建目录、jarvis.json、PROFILE.md、.claude/settings*.json（已存在的不覆盖）
-jarvis doctor     # 全部 ok 才算装好
+go install github.com/zyaochen/jarvis/cmd/jarvis@latest   # 装到 $(go env GOPATH)/bin，确认它在 PATH 里
+jarvis init       # 建家目录 ~/jarvis（JARVIS_HOME 可改）：总管 CLAUDE.md、jarvis.json、PROFILE.md、评测用例、.claude/settings*.json，并 git init
+jarvis doctor     # 除 launchd 外全部 ok 才算装好
 ```
+
+代码和家目录是分开的。家目录装的是我的数据：任务、episode、提案、事实变更记录、晨报，每次变更都提交进它自己的 git 仓库，可以逐条回看和撤销。`jarvis init` 可以反复跑，已存在的文件一律不覆盖，所以升级二进制后总管的 `CLAUDE.md` 不会自动更新；`jarvis doctor` 发现它和内置版本不同时会提示，`jarvis init --print-director` 打印内置版本，自己对比后合并。
 
 `jarvis doctor` 的正常输出（节选）：
 
@@ -23,7 +23,9 @@ ok    llm-relay presets
 ok    preset ccl           claude/kimi/cheap
 ok    preset cxr           codex/gpt/strong
 ok    memory dir           /Users/me/.claude/projects/-Users-me/memory
-ok    brief.user_id        ou_...
+ok    brief.user_id        (empty: briefs are saved, not sent)
+ok    home is a git repo   /Users/me/jarvis
+ok    director CLAUDE.md   same as built-in
 FAIL  launchd sleep        local.jarvis.sleep     ← 还没执行 jarvis launchd install 时
 ```
 
@@ -120,7 +122,7 @@ jarvis launchd install                     # 每天 02:37 跑睡眠（日志 sta
 
 ```sh
 jarvis brief --dry-run     # 打印晨报和 lark-cli 请求，不发送
-jarvis brief               # 以 bot 身份发到我自己的飞书私聊（带幂等键，同一天不会重复发）
+jarvis brief               # 存到 episodes/<date>/BRIEF.md；配了 brief.user_id 时再以 bot 身份发到飞书私聊（带幂等键，同一天不会重复发）
 jarvis report              # 近 7 天：一次过验收率、返工次数、介入次数、tokens 与成本
 jarvis eval --list         # 留出集 evals/cases/*.json
 jarvis eval --case roman --preset cta   # 真实跑一遍总管（默认精简，同 jarvis director；--director-context full 对照），用用例自带的验收命令判分
@@ -156,12 +158,12 @@ cwd 是 `~/jarvis` 时，weaverbird 拉起的 claude 会读总管的 `CLAUDE.md`
 | `sleep.daily_token_budget` | 3000000 | 一晚 debrief 的 token 上限，超了剩下的会话留到下一晚 |
 | `sleep.max_fact_ops` | 8 | 一晚最多自动生效的事实变更数 |
 | `sleep.skills_doctor_weekday` | `Monday` | 哪天顺带跑 skills 周检（workflow-packager 挖重复流程 + 只读的 `skillctl audit`，没装就跳过），报告交给汇总模型出提案 |
-| `brief.user_id` | 从 `lark-cli auth status` 读取 | 晨报收件人 |
+| `brief.user_id` | 从 `lark-cli auth status` 读取，读不到为空 | 晨报收件人；为空时晨报只存本地 |
 | `gate.skill_roots` | `~/.claude/skills`、`~/.codex/skills` | 正在用的 skill 目录，Jarvis 的代理只能在 worktree 里改 |
 | `gate.extra_g3` | 空 | 追加的 G3 正则，比如某个平台 CLI 带 `--yes` 的写操作 |
 | `launchd_label` | `local.jarvis.sleep` | 睡眠定时任务的 launchd label |
 
-其他文件：`CLAUDE.md` 是总管的工作流程和 preset × effort 选择表；`PROFILE.md` 是经我批准的用户画像增量（总管通过 `@PROFILE.md` 加载）；环境变量 `JARVIS_HOME` 可以把整套目录挪到别处。
+其他文件：`CLAUDE.md` 是总管的工作流程和 preset × effort 选择表；`PROFILE.md` 是经我批准的用户画像增量（总管通过 `@PROFILE.md` 加载）；环境变量 `JARVIS_HOME` 可以把整套目录挪到别处。评测用例 `evals/cases/*.json` 由 `init` 拷进家目录，可以自己加。
 
 ## 限制
 
@@ -180,8 +182,9 @@ cwd 是 `~/jarvis` 时，weaverbird 拉起的 claude 会读总管的 `CLAUDE.md`
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | `jarvis: jarvis.json missing: run jarvis init` | 没初始化或 `JARVIS_HOME` 指错 | `jarvis init` |
+| 提交报 `not a git repository` | 家目录是旧版本 `init` 建的，当时不做 `git init` | 再跑一次 `jarvis init`（只补缺的文件和 git 仓库） |
 | `git commit: ... must include at least one 'Co-Authored-By'` | 全局 commit-msg 钩子要求 co-author，旧版本 jarvis 的提交没带 | 用当前版本重新 `go build`（提交会带 `Co-Authored-By: Jarvis <jarvis@noreply.local>`） |
 | `jarvis sleep --dry-run` 显示 0 个会话 | 当天没有超过 20KB 的会话，或都已处理过（`state/processed.json`） | 换日期确认；降低 `sleep.min_bytes` |
 | worker 报 `--preset is required` 或 401 | preset 名写错，或 llm-relay 没起 | `llm-relay presets`、`llm-relay status` |
 | verify 报 `same as builder` | `--llm` 选了和 builder 同家族的 preset | claude 家族的 builder 用 `cxr` 或 `ccl` 验收 |
-| 晨报没收到 | `brief.user_id` 为空，或 lark-cli 登录过期 | `jarvis brief --dry-run` 看请求；`lark-cli auth status` |
+| 晨报没收到 | `brief.user_id` 为空（只存本地，看 `episodes/<date>/BRIEF.md`），或 lark-cli 登录过期 | `jarvis brief --dry-run` 看请求；`lark-cli auth status` |

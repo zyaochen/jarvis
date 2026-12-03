@@ -29,13 +29,17 @@ func git(repo string, args ...string) (string, error) {
 func Run(repo string, args ...string) (string, error) { return git(repo, args...) }
 
 // Commit stages and commits only the given paths (relative to repo; missing
-// ones are skipped). No change = no commit.
+// and git-ignored ones are skipped). No change = no commit.
 func Commit(repo string, paths []string, msg string) (bool, error) {
 	var present []string
 	for _, p := range paths {
-		if _, err := os.Stat(filepath.Join(repo, p)); err == nil {
-			present = append(present, p)
+		if _, err := os.Stat(filepath.Join(repo, p)); err != nil {
+			continue
 		}
+		if _, err := git(repo, "check-ignore", "-q", "--", p); err == nil {
+			continue
+		}
+		present = append(present, p)
 	}
 	paths = present
 	if len(paths) == 0 {

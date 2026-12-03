@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/home"
 )
 
 // doctorChars caps each report handed to consolidate.

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/home"
-	"jarvis/internal/runner"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/runner"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Opts control one verification.

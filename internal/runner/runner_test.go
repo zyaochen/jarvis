@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"jarvis/internal/fakebin"
-	"jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/fakebin"
+	"github.com/zyaochen/jarvis/internal/home"
 )
 
 func cfg() home.Config {

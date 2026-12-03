@@ -13,8 +13,8 @@ import (
 	"strings"
 	"syscall"
 
-	"jarvis/internal/fm"
-	"jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/fm"
+	"github.com/zyaochen/jarvis/internal/home"
 )
 
 // Task states.

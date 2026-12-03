@@ -19,8 +19,8 @@ import (
 	"syscall"
 	"time"
 
-	"jarvis/internal/home"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Input is the subset of the Claude Code PreToolUse payload we use.

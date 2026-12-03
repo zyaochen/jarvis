@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 func bash(cmd string) Input {

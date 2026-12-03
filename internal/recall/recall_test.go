@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/home"
 )
 
 func TestTermsMixesWordsAndCJKBigrams(t *testing.T) {

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"jarvis/internal/memory"
-	"jarvis/internal/sessions"
+	"github.com/zyaochen/jarvis/internal/memory"
+	"github.com/zyaochen/jarvis/internal/sessions"
 )
 
 const episodeSchema = `{"type":"object","additionalProperties":false,

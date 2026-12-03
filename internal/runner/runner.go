@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"jarvis/internal/home"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 // Efforts accepted by --effort.

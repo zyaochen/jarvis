@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"jarvis/internal/home"
-	"jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/task"
 )
 
 func cmdTask(_ context.Context, args []string) error {
