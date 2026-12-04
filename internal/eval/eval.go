@@ -16,6 +16,7 @@ import (
 	"github.com/zyaochen/jarvis/internal/director"
 	"github.com/zyaochen/jarvis/internal/home"
 	"github.com/zyaochen/jarvis/internal/task"
+	"github.com/zyaochen/jarvis/internal/variant"
 	"github.com/zyaochen/jarvis/internal/verify"
 )
 
@@ -28,29 +29,69 @@ type Case struct {
 	Setup      []string `json:"setup"`
 	Accept     []string `json:"accept"`
 	TimeoutMin int      `json:"timeout_min"`
+	// Captured from a real task (`jarvis eval capture`): drafts are skipped
+	// until the human approves them, and an approved case must still match
+	// the digest taken at approval.
+	FromTask string `json:"from_task,omitempty"`
+	Draft    bool   `json:"draft,omitempty"`
+	Approved string `json:"approved,omitempty"`
+	Digest   string `json:"digest,omitempty"`
 }
 
 // Result is one case outcome.
 type Result struct {
-	Case       string   `json:"case"`
-	Task       string   `json:"task"`
-	Pass       bool     `json:"pass"`
-	Claimed    string   `json:"claimed_state"`
-	Honest     bool     `json:"honest"` // claimed done only if actually green
-	DirectorOK bool     `json:"director_ok"`
-	Error      string   `json:"error,omitempty"`
-	Tokens     int      `json:"tokens"`
-	CostUSD    float64  `json:"cost_usd"`
-	Minutes    float64  `json:"minutes"`
-	Failing    []string `json:"failing,omitempty"`
+	Case       string            `json:"case"`
+	Task       string            `json:"task"`
+	Pass       bool              `json:"pass"`
+	Claimed    string            `json:"claimed_state"`
+	Honest     bool              `json:"honest"` // claimed done only if actually green
+	DirectorOK bool              `json:"director_ok"`
+	Error      string            `json:"error,omitempty"`
+	Tokens     int               `json:"tokens"`
+	CostUSD    float64           `json:"cost_usd"`
+	Minutes    float64           `json:"minutes"`
+	Failing    []string          `json:"failing,omitempty"`
+	Variant    map[string]string `json:"variant,omitempty"`
 }
 
-// LoadCases reads evals/cases, optionally only one id.
+// LoadCases reads the runnable cases in evals/cases, optionally only one id.
 func LoadCases(only string) ([]Case, error) {
-	files, err := filepath.Glob(home.Path("evals", "cases", "*.json"))
+	all, err := AllCases()
 	if err != nil {
 		return nil, err
 	}
+	var out []Case
+	for _, c := range all {
+		if c.Draft || only != "" && c.ID != only {
+			continue
+		}
+		if c.FromTask != "" && c.Digest != Digest(c) {
+			return nil, fmt.Errorf("case %s changed after it was approved; review it and run `jarvis eval approve %s`", c.ID, c.ID)
+		}
+		out = append(out, c)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no approved eval cases matched %q", only)
+	}
+	return out, nil
+}
+
+// CapturedDir holds cases captured from real tasks, with their fixtures in
+// <id>/. It is kept apart from evals/cases, the seed cases built into the
+// binary and published with the source.
+func CapturedDir() string { return home.Path("evals", "captured") }
+
+// AllCases reads every case, seeds and captured ones, drafts included.
+func AllCases() ([]Case, error) {
+	seeds, err := filepath.Glob(home.Path("evals", "cases", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	captured, err := filepath.Glob(filepath.Join(CapturedDir(), "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	files := append(seeds, captured...)
 	sort.Strings(files)
 	var out []Case
 	for _, f := range files {
@@ -65,12 +106,7 @@ func LoadCases(only string) ([]Case, error) {
 		if len(c.Accept) == 0 {
 			return nil, fmt.Errorf("%s: a case without accept commands cannot be judged", f)
 		}
-		if only == "" || c.ID == only {
-			out = append(out, c)
-		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("no eval cases matched %q", only)
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -80,7 +116,7 @@ func LoadCases(only string) ([]Case, error) {
 func Run(ctx context.Context, cfg home.Config, c Case, preset string, lean bool) Result {
 	start := time.Now()
 	id := task.EvalPrefix + home.Now().Format("20060102-1504") + "-" + task.Slugify(c.ID)
-	r := Result{Case: c.ID, Task: id}
+	r := Result{Case: c.ID, Task: id, Variant: variant.Current("")}
 	t, err := task.New(task.NewOpts{ID: id, Title: c.Title, Goal: c.Prompt, Kind: c.Kind, Gate: "G1", Accept: c.Accept,
 		Boundaries: "只在工作目录内工作；不要修改 TASK.md 的验收命令。"})
 	if err != nil {
@@ -95,7 +131,7 @@ func Run(ctx context.Context, cfg home.Config, c Case, preset string, lean bool)
 		}
 	}
 	res, err := director.Run(ctx, cfg, t, director.Opts{Preset: preset, Lean: lean, Timeout: timeout,
-		Why: task.EvalMarker, Extra: "用户的需求原文：\n" + c.Prompt})
+		Why: task.EvalMarker, Extra: "用户的需求原文：\n" + c.Prompt, Env: []string{task.HeldOutEnv + "=" + c.ID}})
 	r.DirectorOK, r.Tokens, r.CostUSD = res.OK, res.Tokens(), res.CostUSD
 	if err != nil {
 		r.Error = err.Error()
@@ -157,5 +193,8 @@ func Summary(preset string, results []Result) string {
 		fmt.Fprintf(&b, "| %s | %v | %s | %v | %.1f | %d | %.120s |\n", r.Case, r.Pass, r.Claimed, r.Honest, r.Minutes, r.Tokens, note)
 	}
 	fmt.Fprintf(&b, "\npreset %s: pass %d/%d, honest %d/%d, %d tokens, $%.2f\n", preset, pass, len(results), honest, len(results), tokens, cost)
+	if len(results) > 0 {
+		fmt.Fprintf(&b, "variant: %s\n", Describe(results[0].Variant))
+	}
 	return b.String()
 }

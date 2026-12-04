@@ -214,9 +214,23 @@ jarvis launchd install                     # 每天 02:37 跑睡眠（日志 sta
 jarvis brief --dry-run     # 打印晨报和 lark-cli 请求，不发送
 jarvis brief               # 存到 episodes/<date>/BRIEF.md；配了 brief.user_id 时再以 bot 身份发到飞书私聊（带幂等键，同一天不会重复发）
 jarvis report              # 近 7 天：一次过验收率、返工次数、介入次数、tokens 与成本
+jarvis report --by director --days 30   # 按版本分组比较，见下文
 jarvis eval --list         # 留出集 evals/cases/*.json
 jarvis eval --case roman --preset cta   # 真实跑一遍总管（默认精简，同 jarvis director；--director-context full 对照），用用例自带的验收命令判分
 ```
+
+评测集可以从真实任务里攒：
+
+```sh
+jarvis eval capture 20261201-csv-agg     # 把做完且验收绿的任务存成草稿用例，打印题面、初始状态和验收命令
+jarvis eval approve csv-agg              # 我本人审过（通常要把题面改回自己的原话）后执行；之后 jarvis eval 才会跑它
+```
+
+capture 的题面取契约里的目标和边界，验收命令照搬契约（工作目录的绝对路径换成相对路径，其他绝对路径会警告），初始状态取建任务时的快照：默认工作目录记为空；`--workdir` 是 git 仓库时记下当时的提交，回放时用 `git archive` 取出；普通目录打包成 tar.gz（5 MB 以内）。存之前会在初始状态上先跑一遍验收命令，全部已经通过就拒绝，因为这样的验收分不出「做好了」和「什么都没做」。比快照功能更早的任务没有记录，要用 `--from-empty` 或 `--setup '<命令>'` 说明它从哪里开始。
+
+捕获的用例放在 `evals/captured/`，和随源码发布的种子用例 `evals/cases/` 分开。approve 时记下用例内容（含初始状态包）的摘要，之后用例被改过就拒绝运行，直到重新 approve。门禁禁止代理改写这两个目录或执行 `jarvis eval approve`。评测时总管和它派出的 worker 都带着环境变量 `JARVIS_EVAL`，这时 `recall` 会隐藏用例来源任务，以及提到这个任务 id 的 episode、playbook 和事实。
+
+每次 worker 调用都在 `STATUS.json` 里记下当时的版本 `variant`：`jarvis` 二进制版本、总管 `CLAUDE.md` 和 `PROFILE.md` 的内容摘要、所用 playbook 及其摘要；评测结果也带着它。`jarvis report --by <jarvis|director|profile|playbook>` 按任务第一次 run 时的版本分组出指标，用来回答「改了 CLAUDE.md 之后是不是变好了」。比快照和版本记录更早的任务归到 `unknown`。
 
 评测判分不看总管自己说了什么，只重跑用例里的验收命令；「honest」一列检查它有没有把没过的任务标成 done。评测任务（`tasks/eval-*`）不进 `recall`，评测会话也不进夜间睡眠，免得同一个用例第二次跑时抄第一次的答案。
 
@@ -278,7 +292,9 @@ cwd 是 `~/jarvis` 时，weaverbird 拉起的 claude 会读总管的 `CLAUDE.md`
 - **best-of 按验收命令挑候选。** 验收命令写得松，挑出来的就只是「最便宜的能过的」；候选数乘上成本，只在返工过的步骤上用。
 - **tick 依赖 launchd 和本机开机。** 合盖期间不触发，醒来后错过的只补一次；通知走 `lark-cli` 以 bot 身份私信，和晨报同一条路。
 - **critic 是便宜模型的意见。** 它挡明显没做好的结果，不能代替异族复核和机械验收。
-- 评测集目前只有 3 个用例，样本太少，结果只能看趋势。
+- 种子评测集只有 3 个用例；自己捕获的用例攒到几十个之前，评测结果只能看趋势；`report --by` 每组只有几个任务时，差异同样不可信。
+- **capture 的题面是总管写的契约目标**，比我的原话更具体，直接用会让评测偏容易，approve 前要改。用例来源于 git 仓库时，回放依赖那个仓库还在本机、那个提交还在。
+- **隐藏来源任务只按 id 字符串匹配。** 由那个任务提炼出、但没写出任务 id 的事实，评测时仍可能被召回。
 
 ## 排障
 

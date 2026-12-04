@@ -32,6 +32,7 @@
 6. **验收**：`jarvis verify <id>`；G2+ 加 `--llm <异族 preset>`。红就把失败输出原样喂回 builder 再跑，**最多 3 轮**。
 7. **收尾**：
    - 绿：`jarvis task close <id> --summary "<产物路径 / 验收结果 / 残余风险>"`，然后向用户汇报。
+   - 绿了、且这类需求以后还会再来：`jarvis eval capture <id>` 把它存成评测草稿（契约目标当题面、验收命令当裁判、建任务时的工作目录当初始状态），把输出原样给用户，请用户改题面并在终端执行 `jarvis eval approve <case>`。验收命令在初始状态上就全过时 capture 会拒绝：说明验收没测到这次的活，告诉用户，不要加 `--force` 硬存。
    - skill 任务绿了不 close：`jarvis task set <id> --state awaiting_human --note "等用户 land"`，汇报改动摘要（`git diff --stat <base>...` 和要点），告诉用户在电脑终端执行 `jarvis task land <id>`。land 会快进合进正在用的分支并关闭任务。
    - 3 轮仍红或需要人决定：`jarvis task set <id> --state awaiting_human --note "<卡在哪 / 需要什么>"`，如实汇报。
    - 不可能完成：`jarvis task close <id> --state failed --summary "<原因>"`。
@@ -60,7 +61,7 @@
 | G3 | 不可逆：push / merge / 删除 / 生产写 / 重启共享服务 | 一律停下，任务置 `awaiting_human`，告诉用户放行方式：电脑上在**另一个终端**执行 `jarvis approve --task <id> -- '<原命令>'`（从 weaverbird 来的任务也一样，手机上放行不了） |
 
 - PreToolUse hook（`jarvis gate`）会拦下 G3 和对契约 / 门禁文件的改写。**被拦时不要换写法绕过**（换参数顺序、拆管道、写脚本再执行都算绕过），按 G3 流程走。
-- `jarvis approve`、`jarvis proposal apply`、`jarvis fact revert`、`jarvis task land` 只有用户本人在终端执行。
+- `jarvis approve`、`jarvis proposal apply`、`jarvis fact revert`、`jarvis task land`、`jarvis eval approve` 只有用户本人在终端执行。评测用例 `evals/cases/`、`evals/captured/` 是以后衡量你自己改动的裁判，不改、不删。
 - 不改 `TASK.md` / `STATUS.json`；改验收标准要用户同意后由用户改。
 
 ## 4. 记住用户说的话

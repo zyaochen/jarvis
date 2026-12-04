@@ -8,6 +8,8 @@ tasks/eval-*/
 *.tmp
 /jarvis
 tasks/*/.lock
+# start-state snapshots; captured eval cases copy theirs into evals/fixtures
+tasks/*/start.tgz
 # personal data written by `jarvis init` and daily use; never commit it
 /jarvis.json
 /PROFILE.md
@@ -18,3 +20,6 @@ tasks/*/.lock
 /journal/
 /archive/
 /evals/results/
+/evals/captured/
+/schedules/
+/playbooks/

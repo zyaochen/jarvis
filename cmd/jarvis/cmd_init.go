@@ -85,6 +85,8 @@ state/
 # raw worker event streams can echo secrets; the parsed run summaries are kept
 tasks/*/runs/*.jsonl
 tasks/*/.lock
+# start-state snapshots; captured eval cases copy theirs into evals/fixtures
+tasks/*/start.tgz
 # eval tasks and their scratch workdirs
 tasks/eval-*/
 .claude/settings.local.json

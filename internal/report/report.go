@@ -5,6 +5,7 @@ package report
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -46,6 +47,58 @@ func Compute(days int, includeEvals bool) (Metrics, error) {
 		add(&m, t)
 	}
 	return m, err
+}
+
+// ComputeBy is Compute split by one variant key. A task belongs to the
+// variant of its first run, when its plan was made; tasks without runs, or
+// with runs from before variants were recorded, fall under "unknown".
+func ComputeBy(days int, includeEvals bool, key string) (map[string]Metrics, error) {
+	switch key {
+	case "jarvis", "director", "profile", "playbook":
+	default:
+		return nil, fmt.Errorf("--by must be jarvis, director, profile or playbook, got %q", key)
+	}
+	since := home.Now().AddDate(0, 0, -days)
+	out := map[string]Metrics{}
+	tasks, err := task.List()
+	for _, t := range tasks {
+		created, perr := time.Parse(time.RFC3339, t.Status.Created)
+		if perr != nil || created.Before(since) || !includeEvals && task.IsEval(t.ID) {
+			continue
+		}
+		v := "unknown"
+		if len(t.Status.Runs) > 0 {
+			if got, ok := t.Status.Runs[0].Variant[key]; ok {
+				v = got
+			} else if key == "playbook" && t.Status.Runs[0].Variant != nil {
+				v = "none"
+			}
+		}
+		m := out[v]
+		m.Since = since.Format("2006-01-02")
+		add(&m, t)
+		out[v] = m
+	}
+	return out, err
+}
+
+// MarkdownBy renders one row per variant value.
+func MarkdownBy(groups map[string]Metrics, key string, days int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "**Jarvis · 近 %d 天按 %s 分组**\n\n", days, key)
+	fmt.Fprintf(&b, "| %s | 任务 | 一次过验收 | 返工/任务 | 介入/任务 | 成本/任务 |\n|---|---|---|---|---|---|\n", key)
+	keys := make([]string, 0, len(groups))
+	for k := range groups {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		m := groups[k]
+		fmt.Fprintf(&b, "| %s | %d | %s（%d/%d） | %.1f | %.2f | $%.2f |\n", k, m.Tasks, pct(m.FirstPassGreen, m.Verified), m.FirstPassGreen, m.Verified,
+			per(float64(m.RedBeforeGreen), m.Verified), per(float64(m.HumanInterventions), m.Tasks), per(m.CostUSD, m.Tasks))
+	}
+	b.WriteString("\n口径：任务归到它第一次 run 时的版本；样本少时差异不可信，比较前先看任务数。\n")
+	return b.String()
 }
 
 func add(m *Metrics, t *task.Task) {

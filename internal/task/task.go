@@ -15,6 +15,7 @@ import (
 
 	"github.com/zyaochen/jarvis/internal/fm"
 	"github.com/zyaochen/jarvis/internal/home"
+	"github.com/zyaochen/jarvis/internal/variant"
 )
 
 // Task states.
@@ -32,22 +33,25 @@ var validStates = map[string]bool{Open: true, Running: true, Verified: true, Awa
 
 // Run is one worker invocation recorded against a task.
 type Run struct {
-	N         int     `json:"n"`
-	At        string  `json:"at"`
-	Role      string  `json:"role"`
-	Preset    string  `json:"preset"`
-	Client    string  `json:"client"`
-	Family    string  `json:"family"`
-	Effort    string  `json:"effort,omitempty"`
-	Model     string  `json:"model,omitempty"`
-	Host      string  `json:"host,omitempty"` // ssh destination when the worker ran remotely
-	OK        bool    `json:"ok"`
-	Error     string  `json:"error,omitempty"`
-	TokensIn  int     `json:"tokens_in"`
-	TokensOut int     `json:"tokens_out"`
-	CostUSD   float64 `json:"cost_usd"`
-	Ms        int64   `json:"ms"`
-	Session   string  `json:"session,omitempty"`
+	N      int    `json:"n"`
+	At     string `json:"at"`
+	Role   string `json:"role"`
+	Preset string `json:"preset"`
+	Client string `json:"client"`
+	Family string `json:"family"`
+	Effort string `json:"effort,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Host   string `json:"host,omitempty"` // ssh destination when the worker ran remotely
+	// Variant is what shaped the run (jarvis build, director, profile,
+	// playbook); see package variant.
+	Variant   map[string]string `json:"variant,omitempty"`
+	OK        bool              `json:"ok"`
+	Error     string            `json:"error,omitempty"`
+	TokensIn  int               `json:"tokens_in"`
+	TokensOut int               `json:"tokens_out"`
+	CostUSD   float64           `json:"cost_usd"`
+	Ms        int64             `json:"ms"`
+	Session   string            `json:"session,omitempty"`
 }
 
 // CmdResult is one acceptance command outcome.
@@ -128,6 +132,7 @@ type Status struct {
 	Worktree           *Worktree  `json:"worktree,omitempty"`
 	Critiques          []Critique `json:"critiques,omitempty"`
 	BestOf             []BestOf   `json:"best_of,omitempty"`
+	Start              *Start     `json:"start,omitempty"`
 }
 
 // Task is a loaded task directory.
@@ -173,6 +178,9 @@ func Root() string { return home.Path("tasks") }
 const (
 	EvalPrefix = "eval-"
 	EvalMarker = "这是一次离线评测"
+	// HeldOutEnv is set for eval directors and everything they start;
+	// recall then hides the tasks that eval cases were captured from.
+	HeldOutEnv = "JARVIS_EVAL"
 )
 
 // IsEval reports whether id names an eval task.
@@ -248,6 +256,8 @@ func New(o NewOpts) (*Task, error) {
 	if err := home.WriteFile(filepath.Join(dir, "PLAN.md"), []byte(planStub(id))); err != nil {
 		return nil, err
 	}
+	start := snapshot(dir, t.Workdir())
+	t.Status.Start = &start
 	if t.Doc.Get("workdir") == "" {
 		if err := os.MkdirAll(t.Workdir(), 0o755); err != nil {
 			return nil, err
@@ -275,9 +285,12 @@ func validateNew(o *NewOpts) error {
 	return nil
 }
 
+// NoneStated stands in for an empty contract section.
+const NoneStated = "(none stated)"
+
 func orNone(s string) string {
 	if strings.TrimSpace(s) == "" {
-		return "(none stated)"
+		return NoneStated
 	}
 	return s
 }
@@ -440,6 +453,9 @@ func ReserveRun(ref string) (*Task, int, error) {
 // AddRun appends a finished run.
 func AddRun(ref string, r Run) error {
 	_, err := Update(ref, func(t *Task) error {
+		if r.Variant == nil {
+			r.Variant = variant.Current(t.Playbook())
+		}
 		t.Status.Runs = append(t.Status.Runs, r)
 		return nil
 	})

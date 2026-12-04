@@ -42,6 +42,7 @@ type Spec struct {
 	NoPersist      bool       // do not write a session transcript
 	NoTools        bool       // pure text task (sleep digests)
 	Settings       string     // claude --settings JSON (gate hook)
+	Env            []string   // extra KEY=VALUE for the worker and everything it starts
 	Remote         *home.Host // when set, the worker runs on this host over ssh, in RemoteDir
 	RemoteDir      string
 	Timeout        time.Duration
@@ -249,9 +250,10 @@ func Run(ctx context.Context, cfg home.Config, s Spec) (Result, error) {
 func execute(ctx context.Context, argv []string, s Spec, res *Result) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = s.Cwd
-	cmd.Env = append(os.Environ(), "JARVIS_ROLE="+s.Role)
+	env := append([]string{"JARVIS_ROLE=" + s.Role}, s.Env...)
+	cmd.Env = append(os.Environ(), env...)
 	if s.Remote != nil {
-		wrapped := remote.Command(*s.Remote, s.RemoteDir, []string{"JARVIS_ROLE=" + s.Role}, argv)
+		wrapped := remote.Command(*s.Remote, s.RemoteDir, env, argv)
 		cmd = exec.CommandContext(ctx, wrapped[0], wrapped[1:]...)
 	}
 	cmd.Stdin = strings.NewReader(s.Prompt)

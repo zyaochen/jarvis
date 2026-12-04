@@ -108,6 +108,9 @@ func AddWorktree(ref, dir, branch string) (*Task, error) {
 			return fmt.Errorf("git worktree add: %v: %s", err, out)
 		}
 		t.Status.Worktree = w
+		if head, err := gitx.Run(top, "rev-parse", "HEAD"); err == nil {
+			t.Status.Start = &Start{Repo: top, Commit: head, Sub: sub}
+		}
 		t.Status.Notes = append(t.Status.Notes, Note{At: home.Stamp(), By: "director",
 			Text: fmt.Sprintf("worktree %s on %s, lands on %s of %s", path, w.Branch, base, top)})
 		return nil
