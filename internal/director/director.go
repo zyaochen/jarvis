@@ -22,6 +22,7 @@ type Opts struct {
 	Why     string // who started it, e.g. "定时任务 weekly-report"; goes into the prompt
 	Extra   string // more context for the director (check output, ...)
 	Record  bool   // record the run in the task ledger (evals sum it themselves)
+	Env     []string
 }
 
 // Run hands task t to a fresh director session and waits for it.
@@ -37,7 +38,7 @@ func Run(ctx context.Context, cfg home.Config, t *task.Task, o Opts) (runner.Res
 	}
 	res, err := runner.Run(ctx, cfg, runner.Spec{
 		Preset: o.Preset, Effort: "high", Role: "director", Prompt: Prompt(t, o), Lean: o.Lean,
-		Cwd: home.Dir(), PermissionMode: "dontAsk", Timeout: o.Timeout,
+		Cwd: home.Dir(), PermissionMode: "dontAsk", Timeout: o.Timeout, Env: o.Env,
 		OutDir: filepath.Join(t.Dir, "runs"), Name: name,
 	})
 	if err != nil || !o.Record {

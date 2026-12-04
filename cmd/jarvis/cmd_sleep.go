@@ -236,10 +236,19 @@ func cmdProposal(_ context.Context, args []string) error {
 func cmdReport(ctx context.Context, args []string) error {
 	fs := newFlags("report")
 	days := fs.Int("days", 7, "window")
+	by := fs.String("by", "", "group by a variant key: jarvis | director | profile | playbook")
 	evals := fs.Bool("include-evals", false, "count eval-* tasks too")
 	send := fs.Bool("send", false, "also send to Feishu")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *by != "" {
+		groups, err := report.ComputeBy(*days, *evals, *by)
+		if err != nil {
+			return err
+		}
+		fmt.Print(report.MarkdownBy(groups, *by, *days))
+		return nil
 	}
 	m, err := report.Compute(*days, *evals)
 	if err != nil {
@@ -259,6 +268,22 @@ func cmdReport(ctx context.Context, args []string) error {
 }
 
 func cmdEval(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "capture":
+			return evalCapture(ctx, args[1:])
+		case "approve":
+			if len(args) != 2 {
+				return fmt.Errorf("usage: jarvis eval approve <case>")
+			}
+			c, err := eval.Approve(args[1])
+			if err != nil {
+				return err
+			}
+			fmt.Printf("approved %s (digest %s); it runs with jarvis eval from now on\n", c.ID, c.Digest)
+			return nil
+		}
+	}
 	fs := newFlags("eval")
 	only := fs.String("case", "", "run one case id")
 	preset := fs.String("preset", "cta", "director preset")
@@ -274,15 +299,28 @@ func cmdEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *list {
+		cases, err := eval.AllCases()
+		if err != nil {
+			return err
+		}
+		for _, c := range cases {
+			state := "seed"
+			switch {
+			case c.Draft:
+				state = "DRAFT"
+			case c.FromTask != "" && c.Digest != eval.Digest(c):
+				state = "CHANGED"
+			case c.FromTask != "":
+				state = "approved"
+			}
+			fmt.Printf("%-24s %-8s %-8s %s\n", c.ID, state, c.Kind, c.Title)
+		}
+		return nil
+	}
 	cases, err := eval.LoadCases(*only)
 	if err != nil {
 		return err
-	}
-	if *list {
-		for _, c := range cases {
-			fmt.Printf("%-16s %-8s %s\n", c.ID, c.Kind, c.Title)
-		}
-		return nil
 	}
 	var results []eval.Result
 	for _, c := range cases {
@@ -297,5 +335,45 @@ func cmdEval(ctx context.Context, args []string) error {
 	}
 	fmt.Print(eval.Summary(*preset, results))
 	fmt.Println("saved", path)
+	return nil
+}
+
+func evalCapture(ctx context.Context, args []string) error {
+	fs := newFlags("eval capture")
+	var o eval.CaptureOpts
+	var setup multi
+	fs.StringVar(&o.ID, "id", "", "case id (default: the task id without its date)")
+	fs.Var(&setup, "setup", "setup command replacing the recorded start state (repeatable)")
+	fs.BoolVar(&o.FromEmpty, "from-empty", false, "the task started from an empty workdir")
+	fs.BoolVar(&o.Force, "force", false, "keep acceptance that already passes on the start state")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if len(fs.Args()) != 1 {
+		return fmt.Errorf("usage: jarvis eval capture <task> [--id ID] [--setup CMD ...] [--from-empty] [--force]")
+	}
+	if len(setup) > 0 {
+		o.Setup = setup
+	}
+	cfg, err := home.Load()
+	if err != nil {
+		return err
+	}
+	c, err := eval.Capture(ctx, cfg, fs.Args()[0], o)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("draft case %s → %s\n\nprompt:\n%s\n\nsetup:\n", c.Case.ID, c.Path, indent(c.Case.Prompt))
+	for _, s := range c.Case.Setup {
+		fmt.Println("  " + s)
+	}
+	fmt.Println("accept:")
+	for _, a := range c.Case.Accept {
+		fmt.Println("  " + a)
+	}
+	for _, w := range c.Warnings {
+		fmt.Println("warning:", w)
+	}
+	fmt.Printf("\nReview it (the prompt is the contract's goal; rewrite it toward your original words), then in a terminal:\n  jarvis eval approve %s\n", c.Case.ID)
 	return nil
 }

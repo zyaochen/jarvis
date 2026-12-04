@@ -45,8 +45,8 @@ type pattern struct {
 }
 
 var bashRules = []pattern{
-	{regexp.MustCompile(`\bjarvis\s+(approve|proposal\s+apply|fact\s+revert|task\s+land)\b`), "self", "only the human may approve, apply proposals, revert facts or land a worktree"},
-	{regexp.MustCompile(`(>|\bsed\s+-i|\btee\b|\bmv\b|\bcp\b|\brm\b|\btruncate\b)[^;|&]*\b(TASK\.md|STATUS\.json|approvals\.json|jarvis\.json)\b`), "self", "task contracts, verdicts and gate state change only through jarvis commands"},
+	{regexp.MustCompile(`\bjarvis\s+(approve|proposal\s+apply|fact\s+revert|task\s+land|eval\s+approve)\b`), "self", "only the human may approve, apply proposals, revert facts, land a worktree or approve an eval case"},
+	{regexp.MustCompile(`(>|\bsed\s+-i|\btee\b|\bmv\b|\bcp\b|\brm\b|\btruncate\b)[^;|&]*\b(TASK\.md|STATUS\.json|approvals\.json|jarvis\.json|evals/(cases|fixtures|captured)/)`), "self", "task contracts, verdicts, eval cases and gate state change only through jarvis commands"},
 	{regexp.MustCompile(`\bgit\s+(push|merge|rebase)\b`), "G3", "publishes or rewrites history"},
 	{regexp.MustCompile(`\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|branch\s+-D|checkout\s+--\s|restore\s+--source)`), "G3", "discards work"},
 	{regexp.MustCompile(`\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b`), "G3", "recursive delete"},
@@ -251,6 +251,9 @@ func protected(path string) bool {
 		home.Path("state", "approvals.json"),
 		home.Path("journal"),
 		home.Path("jarvis.json"),
+		home.Path("evals", "cases"), // the judge of every future change
+		home.Path("evals", "fixtures"),
+		home.Path("evals", "captured"),
 		home.Expand("~/.claude/settings.json"),
 		home.Expand("~/.claude/CLAUDE.md"),
 		home.Expand("~/.claude/rules"),

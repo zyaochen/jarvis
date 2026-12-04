@@ -5,6 +5,7 @@
 package recall
 
 import (
+	"encoding/json"
 	"io/fs"
 	"math"
 	"os"
@@ -169,6 +170,7 @@ func dupOf(d *doc, kept []*doc) bool {
 
 func load(cfg home.Config, only string) ([]doc, error) {
 	var docs []doc
+	held := heldOut()
 	for kind, roots := range Sources(cfg) {
 		if only != "" && only != kind {
 			continue
@@ -182,7 +184,7 @@ func load(cfg home.Config, only string) ([]doc, error) {
 					return err
 				}
 				if e.IsDir() {
-					if e.Name() == "runs" || e.Name() == "work" || strings.HasPrefix(e.Name(), ".") || kind == "task" && task.IsEval(e.Name()) {
+					if e.Name() == "runs" || e.Name() == "work" || strings.HasPrefix(e.Name(), ".") || kind == "task" && (task.IsEval(e.Name()) || held[e.Name()]) {
 						return filepath.SkipDir
 					}
 					return nil
@@ -194,6 +196,9 @@ func load(cfg home.Config, only string) ([]doc, error) {
 				if err != nil {
 					return err
 				}
+				if mentions(string(raw), held) {
+					return nil
+				}
 				docs = append(docs, newDoc(kind, path, string(raw), e))
 				return nil
 			})
@@ -204,6 +209,39 @@ func load(cfg home.Config, only string) ([]doc, error) {
 	}
 	sort.Slice(docs, func(i, j int) bool { return docs[i].path < docs[j].path }) // stable ties
 	return docs, nil
+}
+
+// heldOut is, inside an eval run, the set of tasks eval cases were captured
+// from. Their task dirs, and any episode, playbook or fact naming them, are
+// hidden so the director cannot copy the answer it gave the first time.
+func heldOut() map[string]bool {
+	if os.Getenv(task.HeldOutEnv) == "" {
+		return nil
+	}
+	files, _ := filepath.Glob(home.Path("evals", "captured", "*.json")) //nolint:errcheck // pattern is static
+	held := map[string]bool{}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var c struct {
+			FromTask string `json:"from_task"`
+		}
+		if json.Unmarshal(raw, &c) == nil && c.FromTask != "" {
+			held[c.FromTask] = true
+		}
+	}
+	return held
+}
+
+func mentions(text string, held map[string]bool) bool {
+	for id := range held {
+		if strings.Contains(text, id) {
+			return true
+		}
+	}
+	return false
 }
 
 func newDoc(kind, path, text string, e fs.DirEntry) doc {

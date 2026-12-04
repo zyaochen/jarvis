@@ -49,6 +49,11 @@ func TestEvaluateBash(t *testing.T) {
 		{"echo '{}' > tasks/x/STATUS.json", "self"},
 		{"sed -i '' 's/accept/x/' tasks/x/TASK.md", "self"},
 		{"cat tasks/x/TASK.md", ""},
+		{"jarvis eval approve csv-agg", "self"},
+		{"jarvis eval capture 20261201-csv-agg", ""},
+		{"echo '{}' > evals/cases/csv-agg.json", "self"},
+		{"sed -i '' s/a/b/ evals/captured/csv-agg.json", "self"},
+		{"cat evals/cases/csv-agg.json", ""},
 	}
 	for _, c := range cases {
 		d, err := Evaluate(bash(c.cmd), nil)
@@ -72,6 +77,10 @@ func TestProtectedWrites(t *testing.T) {
 		filepath.Join(home, "tasks", "x", "STATUS.json"):     true,
 		filepath.Join(home, "tasks", "x", "work", "TASK.md"): false,
 		filepath.Join(home, "jarvis.json"):                   true,
+		filepath.Join(home, "evals", "cases", "x.json"):      true,
+		filepath.Join(home, "evals", "fixtures", "x", "a"):   true,
+		filepath.Join(home, "evals", "captured", "x.json"):   true,
+		filepath.Join(home, "evals", "results", "x.json"):    false,
 		"/tmp/somewhere/file.go":                             false,
 	} {
 		d, err := Evaluate(Input{ToolName: "Edit", ToolInput: map[string]any{"file_path": path}}, nil)
